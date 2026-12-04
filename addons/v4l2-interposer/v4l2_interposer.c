@@ -1773,7 +1773,10 @@ static int common_open_logic(const char *pathname, int flags) {
 }
 
 int open(const char *pathname, int flags, ...) {
-    if (!real_open) { errno = EFAULT; return -1; }
+    if (!real_open && load_real_func((void *)&real_open, "open") < 0) {
+        errno = EFAULT;
+        return -1;
+    }
     int fd = common_open_logic(pathname, flags);
     if (fd != -2) {
         return fd;
@@ -1788,7 +1791,11 @@ int open(const char *pathname, int flags, ...) {
 
 #ifdef SWC_LFS64
 int open64(const char *pathname, int flags, ...) {
-    if (!real_open64 && !real_open) { errno = EFAULT; return -1; }
+    if (!real_open64 && load_real_func((void *)&real_open64, "open64") < 0 &&
+        !real_open && load_real_func((void *)&real_open, "open") < 0) {
+        errno = EFAULT;
+        return -1;
+    }
     int fd = common_open_logic(pathname, flags);
     if (fd != -2) {
         return fd;
@@ -1871,7 +1878,10 @@ static const char *resolve_at(int dirfd, const char *pathname, char *full, size_
 }
 
 int openat(int dirfd, const char *pathname, int flags, ...) {
-    if (!real_openat) { errno = EFAULT; return -1; }
+    if (!real_openat && load_real_func((void *)&real_openat, "openat") < 0) {
+        errno = EFAULT;
+        return -1;
+    }
     char full[4096];
     const char *check = resolve_at(dirfd, pathname, full, sizeof(full));
     int fd = common_open_logic(check, flags);
@@ -1888,7 +1898,11 @@ int openat(int dirfd, const char *pathname, int flags, ...) {
 
 #ifdef SWC_LFS64
 int openat64(int dirfd, const char *pathname, int flags, ...) {
-    if (!real_openat64 && !real_openat) { errno = EFAULT; return -1; }
+    if (!real_openat64 && load_real_func((void *)&real_openat64, "openat64") < 0 &&
+        !real_openat && load_real_func((void *)&real_openat, "openat") < 0) {
+        errno = EFAULT;
+        return -1;
+    }
     char full[4096];
     const char *check = resolve_at(dirfd, pathname, full, sizeof(full));
     int fd = common_open_logic(check, flags);
