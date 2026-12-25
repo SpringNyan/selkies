@@ -323,7 +323,7 @@ const LOCK_SETTLE_FRAMES = 30;
  * milliseconds: libinput's tap timeout. A touch landing sooner takes the held
  * button over as a drag, or makes a double click if it lifts without moving.
  */
-const TRACKPAD_TAP_HOLD_MS = 180;
+export const TRACKPAD_TAP_HOLD_MS = 180;
 
 /**
  * How long the finger left over from a multi-finger trackpad gesture is kept

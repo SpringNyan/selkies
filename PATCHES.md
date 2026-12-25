@@ -138,17 +138,25 @@ RTS 开启且处于 trackpad mode 时：
 
 ### 模式切换按钮
 
-- 点击：切换当前触摸 / 触控板模式，调用 dashboard 现有的 `toggleTrackpad`，沿用既有 `touchinput:touch` / `touchinput:trackpad` 路径。
-- 图标：触控板模式显示 `Touchpad`，直接触摸模式显示 `MousePointer2`。
+- 点击：短按后等待轻触保持窗口，窗口内没有第二次按压时切换当前触摸 / 触控板模式，调用 dashboard 现有的 `toggleTrackpad`，沿用既有 `touchinput:touch` / `touchinput:trackpad` 路径。
+- 图标：触控板模式显示 `Touchpad`，直接触摸模式显示 `Hand`。
 - 长按：到达 `LONG_PRESS_MS`（750ms）时**立即**切换左侧方向键为 WASD（或切回方向键），不等抬起，不使用 settle 延迟；触发后抬起不再执行点击切换。
 - 未到 750ms 就抬起视为点击，只切换触摸 / 触控板模式。
+- 双击：沿用输入层轻触保持的 `TRACKPAD_TAP_HOLD_MS`（180ms）窗口，上游 `input.ts` 仅增加 `export`。第一次短按先等待该窗口，窗口内第二次按压开始并短按抬起时只收起键盘，不切换触摸 / 触控板模式；第二次按压变为长按或被取消时不算双击，第一次单击照常切换模式。收起会释放所有正按住的键和鼠标键。
 - 方向键映射：
   - 上：`ArrowUp / ↑` ↔ `KeyW / W`
   - 左：`ArrowLeft / ←` ↔ `KeyA / A`
   - 右：`ArrowRight / →` ↔ `KeyD / D`
   - 下：`ArrowDown / ↓` ↔ `KeyS / S`
-- WASD 状态只存在于当前 RTS 键盘控制器内存中，不写 localStorage，不跨页面重载保留；重新打开 RTS 键盘恢复方向键。
+- WASD 状态只存在于当前 RTS 键盘控制器内存中，不跨页面重载保留；重新打开 RTS 键盘恢复方向键。
 - 750ms 常量与 Input 共用：`LONG_PRESS_MS` 从 `web/selkies-web-core/lib/input.ts` 导出，RTS 键盘直接引用。
+
+### 收起和恢复
+
+- 双击模式按钮后 RTS 键盘控件消失，只保留左下角恢复按钮。恢复按钮透明、带 RTS 控件的描边，使用与浮动屏幕键盘按钮相同的图标按钮尺寸和 16px 边距，位置左右对称；点击后恢复键盘，输入模式和 WASD 选择保持不变。
+- “已收起”只存在于 dashboard 组件内存，刷新页面后丢失，也不改变 RTS 总开关。开关为开时显示完整键盘；关闭 RTS 开关再打开也从完整键盘开始。
+- 恢复按钮只在横屏显示。
+- 恢复按钮边距与浮动屏幕键盘按钮默认的 16px 边距一致。
 
 ---
 

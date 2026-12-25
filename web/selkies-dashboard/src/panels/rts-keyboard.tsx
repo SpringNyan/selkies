@@ -15,7 +15,8 @@
  * @module
  */
 import * as React from "react";
-import { MousePointer2, Touchpad } from "lucide-react";
+import { Hand, Keyboard, Touchpad } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
     RTS_KEYBOARD_CONTROLS, RtsKeyboardController, rtsRangeLabel,
     type RtsKeyboardControl, type RtsKeyDescriptor,
@@ -23,6 +24,9 @@ import {
 import { useDashboard } from "@/state/dashboard";
 import { t } from "@/i18n";
 import "./rts-keyboard.css";
+
+/** The corner inset the floating keyboard button uses on its own side. */
+const RESTORE_BUTTON_INSET = 16;
 
 /** One key event's modifier state. */
 type HeldModifiers = Set<'Control' | 'Alt' | 'Shift'>;
@@ -33,13 +37,14 @@ class RtsKeyboardDispatcher {
     private readonly modifiers: HeldModifiers = new Set();
     private notify: () => void = () => {};
 
-    constructor(toggleInputMode: () => void) {
+    constructor(toggleInputMode: () => void, hideKeyboard: () => void) {
         this.controller = new RtsKeyboardController({
             key: (descriptor, down) => { this.emitKey(descriptor, down); },
             pointerButton: (button, down) => {
                 window.postMessage({ type: "setRtsPointerButton", value: { button, down } }, window.location.origin);
             },
             toggleInputMode,
+            hideKeyboard,
             changed: () => { this.notify(); },
         });
     }
@@ -143,20 +148,17 @@ function controlHandlers(
     };
 }
 
-/** The mounted overlay; the controller lives exactly as long as the toggle is on. */
-function RtsKeyboardSurface() {
+/** The mounted overlay while it is visible. */
+function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher }) {
     const [, refresh] = React.useReducer((value: number): number => value + 1, 0);
     const rootRef = React.useRef<HTMLDivElement | null>(null);
     const d = useDashboard();
-    const landscape = useLandscape();
-    const [dispatcher] = React.useState((): RtsKeyboardDispatcher => new RtsKeyboardDispatcher(d.toggleTrackpad));
     const controller = dispatcher.controller;
     const releaseAll = React.useCallback((): void => dispatcher.reset(), [dispatcher]);
 
     React.useEffect(() => dispatcher.subscribe(refresh), [dispatcher, refresh]);
 
     React.useEffect(() => {
-        if (!landscape) return undefined;
         const root = rootRef.current;
         if (!root) return undefined;
         const consume = (event: Event): void => {
@@ -185,7 +187,7 @@ function RtsKeyboardSurface() {
             document.removeEventListener('visibilitychange', onVisibility);
             releaseAll();
         };
-    }, [landscape, releaseAll]);
+    }, [releaseAll]);
 
     const controlStyle = (control: RtsKeyboardControl): React.CSSProperties => ({
         left: `${control.x * 100}%`,
@@ -194,9 +196,7 @@ function RtsKeyboardSurface() {
         height: `${control.height}vw`,
     });
 
-    if (!landscape) return null;
-
-    const ModeIcon = d.trackpad ? Touchpad : MousePointer2;
+    const ModeIcon = d.trackpad ? Touchpad : Hand;
     return (
         <div className="rts-keyboard" ref={rootRef} role="group" aria-label={t('rtsKeyboardTitle')}>
             {RTS_KEYBOARD_CONTROLS.map((control) => {
@@ -247,10 +247,41 @@ function RtsKeyboardSurface() {
 }
 
 /**
- * Renders the RTS keyboard while its toggle is on.
- * @returns The overlay, or null while the toggle is off.
+ * The RTS keyboard while its toggle is on: the overlay, or its in-memory
+ * restore button after a double click on the mode button. The controller stays
+ * mounted across that hide so the WASD selection survives, while releasing
+ * every input and pending press the overlay held.
+ */
+function RtsKeyboardActive() {
+    const d = useDashboard();
+    const landscape = useLandscape();
+    const [hidden, setHidden] = React.useState(false);
+    const [dispatcher] = React.useState((): RtsKeyboardDispatcher =>
+        new RtsKeyboardDispatcher(d.toggleTrackpad, () => setHidden(true)));
+    const visible = landscape && !hidden;
+
+    React.useEffect(() => {
+        if (!visible) dispatcher.reset();
+    }, [dispatcher, visible]);
+
+    if (!landscape) return null;
+    if (visible) return <RtsKeyboardSurface dispatcher={dispatcher} />;
+    return (
+        <Button variant="ghost" size="icon" type="button"
+            className="rts-keyboard-restore fixed z-[2001] touch-none"
+            style={{ left: RESTORE_BUTTON_INSET, bottom: RESTORE_BUTTON_INSET }}
+            aria-label={t('rtsKeyboardTitle')} title={t('rtsKeyboardTitle')}
+            onClick={() => setHidden(false)}>
+            <Keyboard className="size-4" />
+        </Button>
+    );
+}
+
+/**
+ * Renders the RTS keyboard and its restore control while its toggle is on.
+ * @returns The active keyboard, or null while the toggle is off.
  */
 export default function RtsKeyboard() {
     const d = useDashboard();
-    return d.rtsKeyboard ? <RtsKeyboardSurface /> : null;
+    return d.rtsKeyboard ? <RtsKeyboardActive /> : null;
 }

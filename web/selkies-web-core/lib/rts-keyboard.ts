@@ -16,7 +16,7 @@
  * a key, while scrolling sends nothing.
  */
 
-import { LONG_PRESS_MS } from './input.ts';
+import { LONG_PRESS_MS, TRACKPAD_TAP_HOLD_MS } from './input.ts';
 
 /** One key event the controller asks the dashboard to dispatch. */
 export interface RtsKeyDescriptor {
@@ -83,23 +83,27 @@ export interface RtsKeyboardHost {
     key(descriptor: RtsKeyDescriptor, down: boolean): void;
     pointerButton(button: number, down: boolean): void;
     toggleInputMode(): void;
+    hideKeyboard(): void;
     changed(): void;
 }
 
-/** The timings Winlator's RTS selectors use. */
+/** The timings the RTS selectors and mode button use. */
 export interface RtsKeyboardTimings {
     tapMaxMs: number;
     scrollSlopPx: number;
     tapReleaseMs: number;
     longPressMs: number;
+    /** How long one short mode press waits for a second before it switches input mode. */
+    tapHoldMs: number;
 }
 
-/** Winlator's selector timings: tap under 200 ms, scroll after 10 px, release 30 ms after a tap. */
+/** Winlator's selector timings, with the shared tap hold for the mode button. */
 export const RTS_KEYBOARD_TIMINGS: RtsKeyboardTimings = {
     tapMaxMs: 200,
     scrollSlopPx: 10,
     tapReleaseMs: 30,
     longPressMs: LONG_PRESS_MS,
+    tapHoldMs: TRACKPAD_TAP_HOLD_MS,
 };
 
 /** The fixed Winlator RTS layout (v11 controls-1.icp). */
@@ -220,6 +224,15 @@ interface ActionPointer {
     controlId: string;
     longFired: boolean;
     timer: ReturnType<typeof setTimeout> | null;
+    /** The single tap this press is waiting to become a double click, if any. */
+    pair: PendingModeTap | null;
+}
+
+/** One short mode press waiting out the tap hold before it switches input mode. */
+interface PendingModeTap {
+    timer: ReturnType<typeof setTimeout> | null;
+    /** The press that landed inside the hold and now decides whether this was a double click. */
+    second: ActionPointer | null;
 }
 
 /** A pointer's current ownership. */
@@ -244,6 +257,7 @@ export class RtsKeyboardController {
     private readonly pointers = new Map<number, KeyboardPointer>();
     private readonly ranges = new Map<string, RangeState>();
     private wasd = false;
+    private pendingModeTap: PendingModeTap | null = null;
 
     /**
      * @param host Receives the key and pointer-button events.
@@ -328,14 +342,28 @@ export class RtsKeyboardController {
         }
         if (control.kind === 'action') {
             this.owners.set(controlId, pointerId);
-            const pointer: ActionPointer = { kind: 'action', controlId, longFired: false, timer: null };
+            const pointer: ActionPointer = { kind: 'action', controlId, longFired: false, timer: null, pair: null };
             pointer.timer = setTimeout((): void => {
                 if (this.pointers.get(pointerId) !== pointer) return;
                 pointer.timer = null;
                 pointer.longFired = true;
+                if (pointer.pair !== null) {
+                    const pair = pointer.pair;
+                    pointer.pair = null;
+                    this.commitPendingModeTap(pair);
+                }
                 this.wasd = !this.wasd;
                 this.host.changed();
             }, this.timings.longPressMs);
+            const pending = this.pendingModeTap;
+            if (pending !== null && pending.second === null) {
+                if (pending.timer !== null) {
+                    clearTimeout(pending.timer);
+                    pending.timer = null;
+                }
+                pending.second = pointer;
+                pointer.pair = pending;
+            }
             this.pointers.set(pointerId, pointer);
             return true;
         }
@@ -414,7 +442,20 @@ export class RtsKeyboardController {
                 clearTimeout(pointer.timer);
                 pointer.timer = null;
             }
-            if (!cancel && !pointer.longFired) this.host.toggleInputMode();
+            const pair = pointer.pair;
+            pointer.pair = null;
+            if (cancel) {
+                if (pair !== null) this.commitPendingModeTap(pair);
+                return;
+            }
+            if (pointer.longFired) return;
+            if (pair !== null) {
+                this.discardPendingModeTap(pair);
+                this.host.hideKeyboard();
+                this.reset();
+                return;
+            }
+            this.queueModeToggle();
             return;
         }
         if (pointer.timer !== null) {
@@ -464,6 +505,10 @@ export class RtsKeyboardController {
 
     /** Releases every held key and pointer button and cancels every timer. */
     reset(): void {
+        if (this.pendingModeTap !== null) {
+            if (this.pendingModeTap.timer !== null) clearTimeout(this.pendingModeTap.timer);
+            this.pendingModeTap = null;
+        }
         for (const pointer of this.pointers.values()) {
             if (pointer.kind === 'key') {
                 this.host.key(pointer.descriptor, false);
@@ -484,6 +529,35 @@ export class RtsKeyboardController {
             this.host.key(state.tapRelease.descriptor, false);
             state.tapRelease = null;
         }
+    }
+
+    /** Starts the short wait that commits one mode press unless a second press lands inside it. */
+    private queueModeToggle(): void {
+        const pending: PendingModeTap = { timer: null, second: null };
+        pending.timer = setTimeout((): void => {
+            if (this.pendingModeTap !== pending || pending.second !== null) return;
+            pending.timer = null;
+            this.pendingModeTap = null;
+            this.host.toggleInputMode();
+        }, this.timings.tapHoldMs);
+        this.pendingModeTap = pending;
+    }
+
+    /** Ends a paired press as a single tap, switching input mode once. */
+    private commitPendingModeTap(pending: PendingModeTap): void {
+        if (this.pendingModeTap !== pending) return;
+        this.discardPendingModeTap(pending);
+        this.host.toggleInputMode();
+    }
+
+    /** Forgets a pending tap without running it. */
+    private discardPendingModeTap(pending: PendingModeTap): void {
+        if (this.pendingModeTap === pending) this.pendingModeTap = null;
+        if (pending.timer !== null) {
+            clearTimeout(pending.timer);
+            pending.timer = null;
+        }
+        pending.second = null;
     }
 
     private descriptorFor(control: RtsKeyboardKeyControl): RtsKeyDescriptor {

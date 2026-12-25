@@ -70,3 +70,15 @@
 .rts-keyboard ::selection {
   background: transparent;
 }
+
+.rts-keyboard-restore {
+  border: 0.25vw solid currentColor;
+  border-radius: 0.75vw;
+  background-color: transparent;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.rts-keyboard-restore:hover,
+.rts-keyboard-restore:active {
+  background-color: transparent;
+}
