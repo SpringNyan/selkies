@@ -6828,15 +6828,15 @@ export class Input {
     }
 
     /**
-     * Fullscreen change: arms pointer and keyboard lock for gaming mode, ends
-     * gaming mode on exit, and releases every key on both sides since a
-     * transition can eat keyups (Escape on exit, the Ctrl+Shift+F chord on
-     * entry).
+     * Fullscreen change: arms the keyboard lock for every fullscreen, the
+     * pointer too in gaming mode, ends gaming mode on exit, and releases
+     * every key on both sides since a transition can eat keyups (Escape on
+     * exit, the Ctrl+Shift+F chord on entry).
      */
     _onFullscreenChange(): void {
         if (this._isStreamFullscreen()) {
-            if (this.inputAttached && this.gamingMode) {
-                this._armPointerLock();
+            if (this.inputAttached) {
+                if (this.gamingMode) this._armPointerLock();
                 this.requestKeyboardLock();
             }
         } else {
@@ -7094,14 +7094,15 @@ export class Input {
     }
 
     /**
-     * Fullscreen with no lock, leaving the pointer and the keyboard to the
-     * browser: the dashboard button and the Ctrl+Shift+F chord land here. The
-     * whole document goes fullscreen, not the stream container: the dashboard
-     * overlay is a body-level sibling, which container fullscreen would hide.
+     * Plain fullscreen, entered by the dashboard button and the Ctrl+Shift+F
+     * chord. The whole document goes fullscreen, not the stream container:
+     * the dashboard overlay is a body-level sibling, which container
+     * fullscreen would hide. The keyboard lock asks the browser to hold
+     * Escape for this fullscreen as it does for gaming mode.
      */
     enterFullscreen(): void {
         if (document.fullscreenElement === null) {
-            document.documentElement.requestFullscreen()
+            document.documentElement.requestFullscreen(this._gamingFullscreenOptions())
                 .catch((err: unknown): void => console.error("Fullscreen request failed:", err));
         }
     }
@@ -7286,16 +7287,16 @@ export class Input {
 
     /**
      * Locks every key the browser or the system would otherwise take, its own
-     * shortcuts (Ctrl+W, Ctrl+T) among them, for gaming mode alone: through the
+     * shortcuts (Ctrl+W, Ctrl+T) among them, for every fullscreen: through the
      * Keyboard Lock API where it exists, else by the fullscreen request's own
      * `keyboardLock` where the engine took it (`_gamingFullscreenOptions`),
-     * which holds the same keys. Only where neither holds the keys does the
-     * user hear that one Escape leaves the mode. A lock the engine refuses
-     * leaves the keys to the browser and the system, and only the console
-     * says so.
+     * which holds the same keys. Only where neither holds the keys does a
+     * gaming-mode user hear that one Escape leaves the mode. A lock the
+     * engine refuses leaves the keys to the browser and the system, and only
+     * the console says so.
      */
     requestKeyboardLock(): void {
-        if (!this.gamingMode || !document.fullscreenElement) return;
+        if (!document.fullscreenElement) return;
         if (navigator.keyboard && 'lock' in navigator.keyboard) {
             navigator.keyboard.lock().catch((err: DOMException | null): void => {
                 // A later request superseding this one refuses nothing.
@@ -7306,6 +7307,7 @@ export class Input {
             return;
         }
         if (this._fullscreenKeyboardLock) return;
+        if (!this.gamingMode) return;
         this._noticeKeyboardLockUnavailable();
     }
 

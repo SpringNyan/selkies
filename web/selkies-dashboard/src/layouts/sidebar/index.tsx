@@ -27,7 +27,7 @@
  * @module
  */
 import * as React from "react";
-import { ArrowUpRight, ChevronDown, ChevronUp, Menu as MenuIcon } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronUp, Menu as MenuIcon, RefreshCw } from "lucide-react";
 import { SelkiesLogo } from "@/components/logo";
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { LayoutToggle, ThemePill, TranslucencyToggle } from "@/panels/appearance";
@@ -204,6 +204,10 @@ export default function SidebarLayout() {
             <h2>{d.uiTitle}</h2>
           </a>
           <div className="header-controls">
+            <button type="button" className="header-action-button refresh-button" aria-label={t("refreshPageTitle")}
+              title={t("refreshPageTitle")} onClick={() => window.location.reload()}>
+              <RefreshCw />
+            </button>
             <HeaderMenu actions={modes} toggles={touchModes} />
           </div>
         </header>

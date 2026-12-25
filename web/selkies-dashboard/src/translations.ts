@@ -24,6 +24,7 @@ const en: Dictionary = {
     touchScrollTitle: "One-Finger Scroll",
     rtsTouchTitle: "RTS Touch",
     rtsKeyboardTitle: "RTS Keyboard",
+    refreshPageTitle: "Refresh page",
     trackpadSpeedLabel: "Trackpad speed",
     keyPalette: {
         title: "Soft keys",
@@ -485,6 +486,7 @@ const es: Dictionary = {
     touchScrollTitle: "Desplazamiento con un dedo",
     rtsTouchTitle: "Toque RTS",
     rtsKeyboardTitle: "Teclado RTS",
+    refreshPageTitle: "Actualizar página",
     trackpadSpeedLabel: "Velocidad del trackpad",
     keyPalette: {
         title: "Teclas en pantalla",
@@ -946,6 +948,7 @@ const zh_cn: Dictionary = {
     touchScrollTitle: "单指滚动",
     rtsTouchTitle: "RTS 触摸",
     rtsKeyboardTitle: "RTS 键盘",
+    refreshPageTitle: "刷新页面",
     trackpadSpeedLabel: "触控板速度",
     keyPalette: {
         title: "屏幕按键",
@@ -1407,6 +1410,7 @@ const zh_tw: Dictionary = {
     touchScrollTitle: "單指捲動",
     rtsTouchTitle: "RTS 觸控",
     rtsKeyboardTitle: "RTS 鍵盤",
+    refreshPageTitle: "重新整理頁面",
     trackpadSpeedLabel: "觸控板速度",
     keyPalette: {
         title: "螢幕按鍵",
@@ -1868,6 +1872,7 @@ const hi: Dictionary = {
     touchScrollTitle: "एक उंगली से स्क्रॉल",
     rtsTouchTitle: "RTS टच",
     rtsKeyboardTitle: "RTS कीबोर्ड",
+    refreshPageTitle: "पृष्ठ रीफ़्रेश करें",
     trackpadSpeedLabel: "ट्रैकपैड गति",
     keyPalette: {
         title: "स्क्रीन कुंजियाँ",
@@ -2329,6 +2334,7 @@ const pt: Dictionary = {
     touchScrollTitle: "Rolagem com um dedo",
     rtsTouchTitle: "Toque RTS",
     rtsKeyboardTitle: "Teclado RTS",
+    refreshPageTitle: "Atualizar página",
     trackpadSpeedLabel: "Velocidade do trackpad",
     keyPalette: {
         title: "Teclas na tela",
@@ -2790,6 +2796,7 @@ const fr: Dictionary = {
     touchScrollTitle: "Défilement à un doigt",
     rtsTouchTitle: "Tactile RTS",
     rtsKeyboardTitle: "Clavier RTS",
+    refreshPageTitle: "Actualiser la page",
     trackpadSpeedLabel: "Vitesse du pavé tactile",
     keyPalette: {
         title: "Touches à l’écran",
@@ -3251,6 +3258,7 @@ const ru: Dictionary = {
     touchScrollTitle: "Прокрутка одним пальцем",
     rtsTouchTitle: "RTS-касание",
     rtsKeyboardTitle: "RTS-клавиатура",
+    refreshPageTitle: "Обновить страницу",
     trackpadSpeedLabel: "Скорость трекпада",
     keyPalette: {
         title: "Экранные клавиши",
@@ -3712,6 +3720,7 @@ const de: Dictionary = {
     touchScrollTitle: "Ein-Finger-Scrollen",
     rtsTouchTitle: "RTS-Touch",
     rtsKeyboardTitle: "RTS-Tastatur",
+    refreshPageTitle: "Seite aktualisieren",
     trackpadSpeedLabel: "Trackpad-Geschwindigkeit",
     keyPalette: {
         title: "Bildschirmtasten",
@@ -4173,6 +4182,7 @@ const tr: Dictionary = {
     touchScrollTitle: "Tek Parmakla Kaydırma",
     rtsTouchTitle: "RTS Dokunma",
     rtsKeyboardTitle: "RTS Klavye",
+    refreshPageTitle: "Sayfayı yenile",
     trackpadSpeedLabel: "Dokunmatik yüzey hızı",
     keyPalette: {
         title: "Ekran tuşları",
@@ -4634,6 +4644,7 @@ const it: Dictionary = {
     touchScrollTitle: "Scorrimento con un dito",
     rtsTouchTitle: "Tocco RTS",
     rtsKeyboardTitle: "Tastiera RTS",
+    refreshPageTitle: "Aggiorna pagina",
     trackpadSpeedLabel: "Velocità del trackpad",
     keyPalette: {
         title: "Tasti a schermo",
@@ -5095,6 +5106,7 @@ const nl: Dictionary = {
     touchScrollTitle: "Scrollen met één vinger",
     rtsTouchTitle: "RTS-aanraking",
     rtsKeyboardTitle: "RTS-toetsenbord",
+    refreshPageTitle: "Pagina vernieuwen",
     trackpadSpeedLabel: "Trackpadsnelheid",
     keyPalette: {
         title: "Schermtoetsen",
@@ -5556,6 +5568,7 @@ const ar: Dictionary = {
     touchScrollTitle: "التمرير بإصبع واحد",
     rtsTouchTitle: "لمس RTS",
     rtsKeyboardTitle: "لوحة مفاتيح RTS",
+    refreshPageTitle: "تحديث الصفحة",
     trackpadSpeedLabel: "سرعة لوحة اللمس",
     keyPalette: {
         title: "مفاتيح الشاشة",
@@ -6017,6 +6030,7 @@ const ko: Dictionary = {
     touchScrollTitle: "한 손가락 스크롤",
     rtsTouchTitle: "RTS 터치",
     rtsKeyboardTitle: "RTS 키보드",
+    refreshPageTitle: "페이지 새로고침",
     trackpadSpeedLabel: "트랙패드 속도",
     keyPalette: {
         title: "화면 키",
@@ -6478,6 +6492,7 @@ const ja: Dictionary = {
     touchScrollTitle: "1本指スクロール",
     rtsTouchTitle: "RTS タッチ",
     rtsKeyboardTitle: "RTS キーボード",
+    refreshPageTitle: "ページを再読み込み",
     trackpadSpeedLabel: "トラックパッドの速度",
     keyPalette: {
         title: "画面キー",
@@ -6939,6 +6954,7 @@ const vi: Dictionary = {
     touchScrollTitle: "Cuộn bằng một ngón tay",
     rtsTouchTitle: "Cảm ứng RTS",
     rtsKeyboardTitle: "Bàn phím RTS",
+    refreshPageTitle: "Tải lại trang",
     trackpadSpeedLabel: "Tốc độ bàn di chuột",
     keyPalette: {
         title: "Phím trên màn hình",
@@ -7400,6 +7416,7 @@ const th: Dictionary = {
     touchScrollTitle: "เลื่อนด้วยนิ้วเดียว",
     rtsTouchTitle: "การสัมผัส RTS",
     rtsKeyboardTitle: "คีย์บอร์ด RTS",
+    refreshPageTitle: "รีโหลดหน้า",
     trackpadSpeedLabel: "ความเร็วแทร็คแพด",
     keyPalette: {
         title: "ปุ่มบนหน้าจอ",
@@ -7861,6 +7878,7 @@ const fil: Dictionary = {
     touchScrollTitle: "Pag-scroll gamit ang Isang Daliri",
     rtsTouchTitle: "RTS Touch",
     rtsKeyboardTitle: "RTS Keyboard",
+    refreshPageTitle: "I-reload ang page",
     trackpadSpeedLabel: "Bilis ng trackpad",
     keyPalette: {
         title: "Mga key sa screen",
@@ -8322,6 +8340,7 @@ const da: Dictionary = {
     touchScrollTitle: "Rul med én finger",
     rtsTouchTitle: "RTS-berøring",
     rtsKeyboardTitle: "RTS-tastatur",
+    refreshPageTitle: "Opdater siden",
     trackpadSpeedLabel: "Trackpad-hastighed",
     keyPalette: {
         title: "Skærmtaster",

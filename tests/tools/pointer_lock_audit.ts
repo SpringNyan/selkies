@@ -545,9 +545,12 @@ function stage(ids: string[], locked: object | null = null): Record<string, Stag
     (document as Page).fullscreenElement = element;
     input._onFullscreenChange();
     await sleep(10);
-    check('plain fullscreen locks neither pointer nor keyboard',
-          element.calls.length === 0 && keyboard.calls.length === 0,
+    check('plain fullscreen locks the keyboard like gaming mode and not the pointer',
+          element.calls.length === 0 && keyboard.calls.join(',') === 'lock' &&
+          keyboard.keys!.length === 1 && keyboard.keys![0] === undefined,
           `${element.calls.join(',')} / ${keyboard.calls.join(',')}`);
+    keyboard.calls.length = 0;
+    keyboard.keys!.length = 0;
 
     (document as Page).fullscreenElement = null;
     input.enterGamingMode();
