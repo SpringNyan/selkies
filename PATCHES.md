@@ -153,17 +153,7 @@
 
 ---
 
-## 4. 触摸端 sidebar 手柄退出 gaming mode
-
-- 在 touch 客户端且处于 gaming mode 时，sidebar 手柄保持可见。
-- 点击该手柄直接退出 gaming mode（`d.toggleGamingMode()`），不再切换抽屉开关。
-- 手柄的 aria-label / title 在 touch + gaming mode 时使用 `gamingModeTitle`。
-- 桌面端和非 gaming mode 行为不变。
-- sidebar 的 touch 开关列表包含新增的 RTS 键盘按钮。
-
----
-
-## 5. 统一全屏键盘锁
+## 4. 统一全屏键盘锁
 
 - 普通全屏（README 中 “Fullscreen”，按钮或 `Ctrl+Shift+F`）现在也请求键盘锁，与 gaming mode 使用同一机制：
   - `Input.enterFullscreen()` 向 `requestFullscreen` 传入 `_gamingFullscreenOptions()`。
@@ -174,7 +164,7 @@
 
 ---
 
-## 6. 测试和审计
+## 5. 测试和审计
 
 - 新增单元审计并注册到 `crates/xtask/src/suites/table.rs` 的 unit tier：
   - `tools/rts_keyboard_audit.ts`
@@ -184,13 +174,13 @@
 
 ---
 
-## 7. 上游同步检查清单
+## 6. 上游同步检查清单
 
 同步新上游时按以下顺序检查：
 
 1. `web/selkies-web-core/lib/input.ts`：确认 `setPointerButton`、`_sendRtsPointerState` 和 `LONG_PRESS_MS`、`TRACKPAD_TAP_HOLD_MS` 导出仍在。
 2. `web/selkies-web-core/selkies-ws-core.ts` 和 `selkies-wr-core.ts`：确认 `setRtsPointerButton` 消息处理仍在。
-3. `web/selkies-dashboard/src/state/dashboard.tsx`、`layouts/actions.ts`、`panels/tools.tsx`、`layouts/sidebar/index.tsx`：确认 RTS 键盘状态/动作、sidebar 刷新按钮、touch sidebar gaming-mode 退出行为。
+3. `web/selkies-dashboard/src/state/dashboard.tsx`、`layouts/actions.ts`、`panels/tools.tsx`、`layouts/sidebar/index.tsx`：确认 RTS 键盘状态/动作、sidebar 刷新按钮。
 4. `web/selkies-dashboard/src/App.tsx`：确认 `<RtsKeyboard />` 仍挂载。
 5. 新增文件 `rts-keyboard.ts`、`rts-keyboard.tsx`、`rts-keyboard.css` 和对应审计是否被上游同目录改动影响。
 6. `web/selkies-dashboard/src/translations.ts`：确认 `rtsKeyboardTitle`、`rtsModeButtonTitle`、`refreshPageTitle` 在所有 locale 保留。
