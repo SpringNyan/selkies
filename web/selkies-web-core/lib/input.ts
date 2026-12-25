@@ -52,10 +52,7 @@
  * Under pointer lock the payload is a relative delta, scaled to server pixels
  * and quantized with a carried remainder. Gaming mode is document fullscreen
  * plus pointer and keyboard lock. Touch is direct (tap, drag, long-press right
- * click, two-finger scroll and pinch) or a trackpad emulation. With
- * `setRtsGestureMode` the RTS gesture layer (`lib/rts-gestures.ts`) turns long
- * presses and two- and three-finger gestures into held buttons and drags.
- * Wheel events are
+ * click, two-finger scroll and pinch) or a trackpad emulation. Wheel events are
  * classified as discrete wheel or trackpad and accumulated in fractional
  * notches so no distance is lost; a macOS wheel, whose deltas the system
  * accelerates past any notch size, is one notch a detent (`_isDetentWheel`),
@@ -87,7 +84,6 @@ import { GamepadManager } from './gamepad.ts';
 import { Queue, isMacDesktop } from './util.ts';
 import { elementByTag, isElement, isRecord, isTag, nodeOr } from './narrow.ts';
 import { RtsGestureController } from './rts-gestures.ts';
-import { LONG_PRESS_MS } from './touch-timing.ts';
 
 /** One relative move sent past the last pointer echo: its sequence number and its deltas. */
 type EchoDelta = [seq: number, dx: number, dy: number];
@@ -335,6 +331,12 @@ const TRACKPAD_TAP_HOLD_MS = 180;
  * the last one rolls as it leaves.
  */
 const TRACKPAD_HANDOFF_MS = 200;
+
+/**
+ * How long a finger rests without moving before it is a long press, in
+ * milliseconds: a right click in either touch mode.
+ */
+export const LONG_PRESS_MS = 750;
 
 /** How far a long press may drift and still right-click, squared, in CSS pixels. */
 const LONG_PRESS_MAX_MOVEMENT_SQ = 15 * 15;
@@ -2015,7 +2017,6 @@ export class Input {
     _TAP_THRESHOLD_DISTANCE_SQ!: number;
     _TAP_MAX_DURATION!: number;
     _touchScrollMode!: boolean;
-    /** Whether RTS gesture semantics are on (`setRtsGestureMode`). */
     _rtsGestureMode!: boolean;
     _rtsGesture!: RtsGestureController;
     _trackpadMode!: boolean;
@@ -5112,11 +5113,6 @@ export class Input {
         this._sendPointer([ "m", this.x, this.y, this.buttonMask, 0 ], false);
     }
 
-    /**
-     * Sends the current button mask the way the active touch mode addresses
-     * the pointer: as relative motion in trackpad mode, else as the absolute
-     * pointer state (or a zero delta under pointer lock).
-     */
     _sendRtsPointerState(): void {
         if (this._trackpadMode) {
             this._sendPointer([ "m2", 0, 0, this.buttonMask, 0 ], false);
@@ -5167,11 +5163,6 @@ export class Input {
         this._resetPointerState();
     }
 
-    /**
-     * Switches RTS gesture semantics on or off, clearing every
-     * gesture in flight and releasing the buttons it held.
-     * @param enabled
-     */
     setRtsGestureMode(enabled: boolean): void {
         const newMode = !!enabled;
         if (this._rtsGestureMode === newMode) return;
@@ -5179,12 +5170,6 @@ export class Input {
         this._resetPointerState();
     }
 
-    /**
-     * Sets one pointer button for the RTS keyboard overlay, which has no
-     * pointer position of its own: the remote pointer stays where it is.
-     * @param button The browser button number.
-     * @param down Whether the button is held.
-     */
     setPointerButton(button: number, down: boolean): void {
         if (!Number.isInteger(button) || button < 0 || button > 7) return;
         const bit = 1 << button;
@@ -6823,10 +6808,10 @@ export class Input {
     }
 
     /**
-     * Fullscreen change: arms the keyboard lock for every fullscreen, the
-     * pointer too in gaming mode, ends gaming mode on exit, and releases
-     * every key on both sides since a transition can eat keyups (Escape on
-     * exit, the Ctrl+Shift+F chord on entry).
+     * Fullscreen change: arms pointer and keyboard lock for gaming mode, ends
+     * gaming mode on exit, and releases every key on both sides since a
+     * transition can eat keyups (Escape on exit, the Ctrl+Shift+F chord on
+     * entry).
      */
     _onFullscreenChange(): void {
         if (this._isStreamFullscreen()) {
@@ -7089,11 +7074,10 @@ export class Input {
     }
 
     /**
-     * Plain fullscreen, entered by the dashboard button and the Ctrl+Shift+F
-     * chord. The whole document goes fullscreen, not the stream container:
-     * the dashboard overlay is a body-level sibling, which container
-     * fullscreen would hide. The keyboard lock asks the browser to hold
-     * Escape for this fullscreen as it does for gaming mode.
+     * Fullscreen with no lock, leaving the pointer and the keyboard to the
+     * browser: the dashboard button and the Ctrl+Shift+F chord land here. The
+     * whole document goes fullscreen, not the stream container: the dashboard
+     * overlay is a body-level sibling, which container fullscreen would hide.
      */
     enterFullscreen(): void {
         if (document.fullscreenElement === null) {
@@ -7282,13 +7266,13 @@ export class Input {
 
     /**
      * Locks every key the browser or the system would otherwise take, its own
-     * shortcuts (Ctrl+W, Ctrl+T) among them, for every fullscreen: through the
+     * shortcuts (Ctrl+W, Ctrl+T) among them, for gaming mode alone: through the
      * Keyboard Lock API where it exists, else by the fullscreen request's own
      * `keyboardLock` where the engine took it (`_gamingFullscreenOptions`),
-     * which holds the same keys. Only where neither holds the keys does a
-     * gaming-mode user hear that one Escape leaves the mode. A lock the
-     * engine refuses leaves the keys to the browser and the system, and only
-     * the console says so.
+     * which holds the same keys. Only where neither holds the keys does the
+     * user hear that one Escape leaves the mode. A lock the engine refuses
+     * leaves the keys to the browser and the system, and only the console
+     * says so.
      */
     requestKeyboardLock(): void {
         if (!document.fullscreenElement) return;

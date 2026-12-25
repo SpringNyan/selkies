@@ -85,7 +85,7 @@
  * handles `setVolume`, `setMute`, `setScaleLocally`, `setSynth`,
  * `showVirtualKeyboard`, `setUseCssScaling`, `setAntiAliasing`,
  * `setUseBrowserCursors`, `setRawPointerMotion`, `setMacCmdAsCtrl`,
- * `setMacCtrlClickAsRightClick`, `setKeyboardKeysOnly`, `setMacOptionAsAlt`, `setTrackpadSpeed`, `setTouchScroll`, `setRtsGestureMode`, `setRtsPointerButton`,
+ * `setMacCtrlClickAsRightClick`, `setKeyboardKeysOnly`, `setMacOptionAsAlt`, `setTrackpadSpeed`, `setTouchScroll`,
  * `setGamepadRumble`, `setManualResolution`, `resetResolutionToWindow`,
  * `settings`, `getStats`, `clipboardUpdateFromUI`, `clipboardImageUpdate`,
  * `clipboardCopySecret`, `pipelineStatusUpdate`, `pipelineControl`, `audioDeviceSelected`,
@@ -1019,7 +1019,6 @@ function applyTrackpadSpeed(): void {
 }
 /** Whether a one-finger drag in direct touch scrolls: the dashboards' toggle, persisted here. */
 let touchScroll = false;
-/** Whether RTS gesture semantics are on: the dashboards' toggle, persisted here. */
 let rtsGestures = false;
 /** Whether pads play a game's rumble: the dashboards' toggle, persisted here. */
 let gamepadRumble = true;

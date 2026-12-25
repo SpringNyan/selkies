@@ -69,7 +69,7 @@
  * `gamepadControl`, `clipboardUpdateFromUI`, `clipboardImageUpdate`,
  * `clipboardCopySecret`, `audioDeviceSelected`, `requestFullscreen`, `setSynth`,
  * `showVirtualKeyboard`, `setAntiAliasing`, `setUseBrowserCursors`, `setRawPointerMotion`,
-	 * `setMacCmdAsCtrl`, `setMacCtrlClickAsRightClick`, `setKeyboardKeysOnly`, `setMacOptionAsAlt`, `setTrackpadSpeed`, `setTouchScroll`, `setRtsGestureMode`, `setRtsPointerButton`, `setGamepadRumble`, `touchinput:trackpad`, `touchinput:touch`, `statsOpen`,
+ * `setMacCmdAsCtrl`, `setMacCtrlClickAsRightClick`, `setKeyboardKeysOnly`, `setMacOptionAsAlt`, `setTrackpadSpeed`, `setTouchScroll`, `setGamepadRumble`, `touchinput:trackpad`, `touchinput:touch`, `statsOpen`,
  * `setColorScheme` (lib/color-scheme.ts, which takes it itself), `pagePing`, answered with
  * `pagePong` (lib/page-ping.ts), plus the `requestFileUpload` DOM
  * event. Window messages posted: `sidebarButtonStatusUpdate`,
@@ -869,7 +869,6 @@ export default function webrtc(): {initialize: () => void, cleanup: () => void} 
 
 	/** Whether a one-finger drag in direct touch scrolls: the dashboards' toggle, persisted here. */
 	let touchScroll = false;
-	/** Whether RTS gesture semantics are on: the dashboards' toggle, persisted here. */
 	let rtsGestures = false;
 	/** Whether pads play a game's rumble: the dashboards' toggle, persisted here. */
 	let gamepadRumble = true;

@@ -21,12 +21,9 @@
 // Trackpad travel is accelerated by the finger's speed: a slow drag moves the
 // pointer as far as the finger went, a fast one further, and the speed picked
 // in the dashboard scales it and is kept. The one-finger scroll switch beside
-// the trackpad's turns the mode on and is kept too. The fixed RTS keyboard
-// runs once in Chromium over WebSockets: opened from its own touch control,
-// held through CDP touch without raising the browser's selection or context
-// menu, and its two switches survive a reload. Every other block runs in
-// Chromium, Firefox, and WebKit on both transports: Chromium driven through
-// CDP touch, Firefox and WebKit through synthetic touches.
+// the trackpad's turns the mode on and is kept too. Every block runs in Chromium,
+// Firefox, and WebKit on both transports: Chromium driven through CDP touch,
+// Firefox and WebKit through synthetic touches.
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { test } from '@playwright/test';
 
@@ -644,7 +641,6 @@ async function waylandBlock(host: Host, res: Checks, mode: string, engine: Engin
     }
 }
 
-/** The fixed RTS keyboard and its two switches, driven through a touch client's own controls. */
 async function rtsBlock(host: Host, res: Checks): Promise<void> {
     const tag = 'default chromium websockets rts';
     const { url } = await host.start({ label: 'rts-default-chromium', mode: 'websockets', env: dashboardEnv('default') });

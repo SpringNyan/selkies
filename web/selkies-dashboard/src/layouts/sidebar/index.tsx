@@ -140,7 +140,7 @@ export default function SidebarLayout() {
   const handleTop = place({ x: 0, y: handleAt }, viewport, handleSize).y;
   const drag = React.useRef<{ startY: number; startTop: number; moved: boolean } | null>(null);
   const gamingTouch = d.isGamingMode && d.isTouch;
-  // Hidden for a viewer and on desktop in gaming mode; entering fullscreen folds the drawer.
+  // Hidden for a viewer and in gaming mode; entering fullscreen folds the drawer.
   const shown = open && !d.isViewer && !d.isGamingMode;
   useChromeEvents({ open: shown, onToggle: () => setOpen((value) => !value), onFullscreen: () => setOpen(false) });
 

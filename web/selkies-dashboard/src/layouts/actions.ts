@@ -55,9 +55,7 @@ export interface Actions {
   trackpad: Action | null;
   /** One-finger scrolling on a touch client, offered while trackpad mode is off. */
   touchScroll: Action | null;
-  /** RTS gesture semantics on a touch client. */
   rtsGestures: Action | null;
-  /** The fixed RTS keyboard overlay on a touch client. */
   rtsKeyboard: Action | null;
   /** The floating button that pops the system's on-screen keyboard, on a touch client. */
   keyboardButton: Action | null;

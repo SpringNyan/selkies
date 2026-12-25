@@ -24,9 +24,7 @@
  * `KeyboardEvent`s on `window`, which the core's input handler consumes like
  * real ones, under `setSynth`; a second display opens as a new window on the
  * `#display2-<direction>` fragment, placed with the Window Management API
- * where the browser offers it. The RTS gesture switch is posted to the core
- * (`setRtsGestureMode`) and kept in its storage; the RTS keyboard overlay switch
- * is this dashboard's own and kept in the page's storage.
+ * where the browser offers it.
  * @module
  */
 import * as React from "react";
@@ -122,10 +120,8 @@ export interface DashboardState {
   /** A one-finger drag in direct touch scrolls rather than drags. */
   touchScroll: boolean;
   toggleTouchScroll: () => void;
-  /** RTS gesture semantics. */
   rtsGestures: boolean;
   toggleRtsGesture: () => void;
-  /** The fixed, non-editable Winlator RTS keyboard overlay. */
   rtsKeyboard: boolean;
   toggleRtsKeyboard: () => void;
   /**
@@ -389,7 +385,6 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  /** RTS gestures are client-only; the core persists and applies them. */
   const toggleRtsGesture = React.useCallback(() => {
     setRtsGestures((active) => {
       post({ type: "setRtsGestureMode", value: !active });

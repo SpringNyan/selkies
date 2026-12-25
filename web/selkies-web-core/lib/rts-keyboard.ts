@@ -16,7 +16,7 @@
  * a key, while scrolling sends nothing.
  */
 
-import { LONG_PRESS_MS } from './touch-timing.ts';
+import { LONG_PRESS_MS } from './input.ts';
 
 /** One key event the controller asks the dashboard to dispatch. */
 export interface RtsKeyDescriptor {
