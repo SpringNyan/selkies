@@ -100,7 +100,6 @@ pub static SUITES: &[Suite] = &[
         selectors: &[],
         name: Some("unit/test_touch_gestures"),
     },
-    suite("tools/rts_gestures_audit.ts", "unit", 120),
     suite("tools/rts_keyboard_audit.ts", "unit", 120),
     suite("tools/key_palette_audit.ts", "unit", 120),
     suite("tools/pointer_cadence_audit.ts", "unit", 120),

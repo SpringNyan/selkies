@@ -149,7 +149,7 @@ async function openClient(engine: Engine, url: string, mode: string, initJs = ''
         // into this one: each block starts from none of them.
         await js(page, `(() => {
           for (const k of Object.keys(localStorage)) {
-            if (/_(trackpadMode|touch_scroll|rts_gestures|rts_keyboard|trackpad_speed|user_chords)$/.test(k)) localStorage.removeItem(k);
+            if (/_(trackpadMode|touch_scroll|rts_keyboard|trackpad_speed|user_chords)$/.test(k)) localStorage.removeItem(k);
           }
         })()`);
         await page.goto(`${url}/`, { waitUntil: 'load' });
@@ -827,22 +827,17 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                 field(reopened, 'up') === '↑', r({ hiddenAgain, off, restoreGone, onAgain, reopened }));
         }
 
-        const rtsSwitch = await trackpadButton({ client, engine: 'chromium' }, page, 'default', '.rts-gestures-button');
-        const on = await js(page, 'window.webrtcInput ? window.webrtcInput._rtsGestureMode : null');
-        res.check(`${tag}: the RTS gesture switch reaches the input handler`,
-            rtsSwitch && on === true, `offered ${rtsSwitch}, on ${r(on)}`);
         const lastMode = await point('mode-toggle');
         if (lastMode !== null) await page.mouse.dblclick(lastMode[0], lastMode[1]);
         await sleep(100);
         const hiddenBeforeReload = await js(page, '!document.querySelector(".rts-keyboard") && !!document.querySelector(".rts-keyboard-restore")');
         await page.reload({ waitUntil: 'load' });
         await waitVideo(page, 'websockets');
-        const kept = await js(page, 'window.webrtcInput ? window.webrtcInput._rtsGestureMode : null');
         const overlay = await js(page, '!!document.querySelector(".rts-keyboard")');
         const restore = await js(page, '!!document.querySelector(".rts-keyboard-restore")');
-        res.check(`${tag}: both RTS switches survive a reload, but a hidden keyboard does not`,
-            hiddenBeforeReload === true && kept === true && overlay === true && restore === false,
-            r({ hiddenBeforeReload, kept, overlay, restore }));
+        res.check(`${tag}: a hidden RTS keyboard does not survive a reload`,
+            hiddenBeforeReload === true && overlay === true && restore === false,
+            r({ hiddenBeforeReload, overlay, restore }));
     } finally {
         await client?.close();
         await host.stop();

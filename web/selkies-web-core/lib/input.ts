@@ -83,7 +83,6 @@
 import { GamepadManager } from './gamepad.ts';
 import { Queue, isMacDesktop } from './util.ts';
 import { elementByTag, isElement, isRecord, isTag, nodeOr } from './narrow.ts';
-import { RtsGestureController } from './rts-gestures.ts';
 
 /** One relative move sent past the last pointer echo: its sequence number and its deltas. */
 type EchoDelta = [seq: number, dx: number, dy: number];
@@ -2017,8 +2016,6 @@ export class Input {
     _TAP_THRESHOLD_DISTANCE_SQ!: number;
     _TAP_MAX_DURATION!: number;
     _touchScrollMode!: boolean;
-    _rtsGestureMode!: boolean;
-    _rtsGesture!: RtsGestureController;
     _trackpadMode!: boolean;
     _trackpadTouches!: Map<number, TrackpadTouch>;
     _trackpadGestureMode!: string | null;
@@ -2256,43 +2253,7 @@ export class Input {
         this._TAP_MAX_DURATION = 250;
         /** Whether a one-finger drag in direct touch scrolls rather than drags (`setTouchScrollMode`). */
         this._touchScrollMode = false;
-        this._rtsGestureMode = false;
         this._trackpadMode = false;
-        this._rtsGesture = new RtsGestureController({
-            isTouchScrollMode: () => this._touchScrollMode,
-            point: (clientX, clientY) => this._calculateTouchCoordinates({ clientX, clientY }),
-            sendPointerState: () => this._sendRtsPointerState(),
-            pressButton: (bit) => {
-                const owned = (this.buttonMask & bit) === 0;
-                this.buttonMask |= bit;
-                this._sendRtsPointerState();
-                return owned;
-            },
-            releaseButton: (bit) => {
-                this.buttonMask &= ~bit;
-                this._sendRtsPointerState();
-            },
-            twoFingerStart: (ax, ay, bx, by) => this._twoFingerStart(ax, ay, bx, by),
-            twoFingerMove: (ax, ay, bx, by) => this._twoFingerMove(ax, ay, bx, by),
-            twoFingerKind: () => this._twoFinger?.kind ?? null,
-            clearTwoFinger: () => { this._twoFinger = null; },
-            trackpadMove: (touch, x, y, t) => this._trackpadMove(touch, x, y, t),
-            noteHandoff: () => { this._trackpadHandoffAt = performance.now(); },
-            isNativeTarget: (target) => this._targetHasClass(target, WHITELIST_CLASS),
-            preventDefault: (event, stop) => {
-                if (!stop && !this.element.contains(nodeOr(event.target))) return;
-                event.preventDefault();
-                if (stop) event.stopPropagation();
-            },
-        }, {
-            longPressMs: LONG_PRESS_MS,
-            longPressMaxMovementSq: LONG_PRESS_MAX_MOVEMENT_SQ,
-            longPressSettleMs: LONG_PRESS_SETTLE_MS,
-            tapThresholdSq: this._TAP_THRESHOLD_DISTANCE_SQ,
-            tapMaxDuration: this._TAP_MAX_DURATION,
-            twoFingerSlopPx: TWO_FINGER_SLOP_PX,
-            trackpadTapHoldMs: TRACKPAD_TAP_HOLD_MS,
-        });
         this._trackpadTouches = new Map();
         this._trackpadGestureMode = null;
         /** Pending release of the button a trackpad tap pressed; a touch landing before it fires drags. */
@@ -2957,7 +2918,6 @@ export class Input {
      * release among them, and releases the buttons they or a press held.
      */
     _resetPointerState(): void {
-        if (this._rtsGesture) this._rtsGesture.reset();
         if (this._activeTouches) this._activeTouches.clear();
         this._activeTouchIdentifier = null;
         this._isTwoFingerGesture = false;
@@ -5163,13 +5123,6 @@ export class Input {
         this._resetPointerState();
     }
 
-    setRtsGestureMode(enabled: boolean): void {
-        const newMode = !!enabled;
-        if (this._rtsGestureMode === newMode) return;
-        this._rtsGestureMode = newMode;
-        this._resetPointerState();
-    }
-
     setPointerButton(button: number, down: boolean): void {
         if (!Number.isInteger(button) || button < 0 || button > 7) return;
         const bit = 1 << button;
@@ -5486,10 +5439,6 @@ export class Input {
      */
     _handleTouchEvent(event: TouchEvent): void {
         if (this._trackpadMode) {
-            if (this._rtsGestureMode) {
-                this._rtsGesture.handleTrackpadEvent(event);
-                return;
-            }
             this._handleTrackpadEvent(event);
             return;
         }
@@ -5499,10 +5448,6 @@ export class Input {
             return;
         }
         if (!this._guac_markEvent(event)) return;
-        if (this._rtsGestureMode) {
-            this._rtsGesture.handleTouchEvent(event);
-            return;
-        }
         const type = event.type;
         // When the finger moved, not when the handler runs: a main thread busy decoding the
         // stream runs a lift's handler late, which would time a quick tap past a tap's length
@@ -7038,7 +6983,6 @@ export class Input {
         this.cursorDiv.style.display = 'none';
         this.send("kr");
         this.resetKeyboard();
-        if (this._rtsGesture) this._rtsGesture.reset();
         this._activeTouches.clear();
         this._activeTouchIdentifier = null;
         this._isTwoFingerGesture = false;
