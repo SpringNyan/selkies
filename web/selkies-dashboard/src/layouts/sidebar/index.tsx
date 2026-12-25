@@ -139,7 +139,8 @@ export default function SidebarLayout() {
   const handleSize = React.useMemo(() => ({ width: 0, height: HANDLE_HEIGHT }), []);
   const handleTop = place({ x: 0, y: handleAt }, viewport, handleSize).y;
   const drag = React.useRef<{ startY: number; startTop: number; moved: boolean } | null>(null);
-  // Hidden for a viewer and in gaming mode; entering fullscreen folds the drawer.
+  const gamingTouch = d.isGamingMode && d.isTouch;
+  // Hidden for a viewer and on desktop in gaming mode; entering fullscreen folds the drawer.
   const shown = open && !d.isViewer && !d.isGamingMode;
   useChromeEvents({ open: shown, onToggle: () => setOpen((value) => !value), onFullscreen: () => setOpen(false) });
 
@@ -157,7 +158,10 @@ export default function SidebarLayout() {
   const onHandleUp = () => {
     const state = drag.current;
     drag.current = null;
-    if (state && !state.moved) setOpen((value) => !value);
+    if (state && !state.moved) {
+      if (gamingTouch) d.toggleGamingMode();
+      else setOpen((value) => !value);
+    }
   };
 
   const toggleSection = (name: string) => setSections((state) => ({ ...state, [name]: !state[name] }));
@@ -183,11 +187,11 @@ export default function SidebarLayout() {
   const present = (list: (Action | null)[]) => list.filter((action): action is Action => action !== null);
   const modes = present([actions.fullscreen, actions.gamingMode]);
   const touchModes = present([actions.keyboardButton, actions.trackpad, actions.touchScroll, actions.rtsTouch, actions.rtsKeyboard]);
-  const handleLabel = t(shown ? "topMenu.hideToolbar" : "topMenu.showToolbar");
+  const handleLabel = gamingTouch ? t("gamingModeTitle") : t(shown ? "topMenu.hideToolbar" : "topMenu.showToolbar");
 
   return (
     <>
-      {!d.isViewer && !d.isGamingMode && (
+      {!d.isViewer && (!d.isGamingMode || d.isTouch) && (
         <div className="toggle-handle sidebar-skin fixed z-[2010]" style={{ top: handleTop }} role="button" aria-label={handleLabel} title={handleLabel}
           onPointerDown={onHandleDown} onPointerMove={onHandleMove} onPointerUp={onHandleUp} onPointerCancel={onHandleUp}>
           <div className="toggle-indicator" />
