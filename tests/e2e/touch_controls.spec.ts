@@ -21,9 +21,12 @@
 // Trackpad travel is accelerated by the finger's speed: a slow drag moves the
 // pointer as far as the finger went, a fast one further, and the speed picked
 // in the dashboard scales it and is kept. The one-finger scroll switch beside
-// the trackpad's turns the mode on and is kept too. Every block runs in Chromium,
-// Firefox, and WebKit on both transports: Chromium driven through CDP touch,
-// Firefox and WebKit through synthetic touches.
+// the trackpad's turns the mode on and is kept too. The fixed RTS keyboard
+// runs once in Chromium over WebSockets: opened from its own touch control,
+// held through CDP touch without raising the browser's selection or context
+// menu, and its two switches survive a reload. Every other block runs in
+// Chromium, Firefox, and WebKit on both transports: Chromium driven through
+// CDP touch, Firefox and WebKit through synthetic touches.
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { test } from '@playwright/test';
 
@@ -142,7 +145,7 @@ async function openClient(engine: Engine, url: string, mode: string, initJs = ''
         // into this one: each block starts from none of them.
         await js(page, `(() => {
           for (const k of Object.keys(localStorage)) {
-            if (/_(trackpadMode|touch_scroll|trackpad_speed|user_chords)$/.test(k)) localStorage.removeItem(k);
+            if (/_(trackpadMode|touch_scroll|rts_touch|rts_keyboard|trackpad_speed|user_chords)$/.test(k)) localStorage.removeItem(k);
           }
         })()`);
         await page.goto(`${url}/`, { waitUntil: 'load' });
@@ -641,6 +644,104 @@ async function waylandBlock(host: Host, res: Checks, mode: string, engine: Engin
     }
 }
 
+/** The fixed RTS keyboard and its two switches, driven through a touch client's own controls. */
+async function rtsBlock(host: Host, res: Checks): Promise<void> {
+    const tag = 'default chromium websockets rts';
+    const { url } = await host.start({ label: 'rts-default-chromium', mode: 'websockets', env: dashboardEnv('default') });
+    let client: Client | null = null;
+    try {
+        client = await openClient('chromium', url, 'websockets');
+        const { page } = client;
+        const video = await waitVideo(page, 'websockets');
+        res.check(`${tag}: video up`, video !== null, video);
+        if (video === null) return;
+        await touchOnce(client, 'chromium');
+        const offered = await trackpadButton({ client, engine: 'chromium' }, page, 'default', '.rts-keyboard-button');
+        const controls = await js(page, 'document.querySelectorAll(".rts-keyboard [data-rts-control]").length');
+        const through = await js(page, '(() => { const el = document.querySelector(".rts-keyboard"); return el ? getComputedStyle(el).pointerEvents : null; })()');
+        res.check(`${tag}: the touch controls offer the RTS keyboard and it shows the fixed 16 controls`,
+            offered && controls === 16, `offered ${offered}, controls ${r(controls)}`);
+        res.check(`${tag}: touches outside the fixed controls still reach the stream`,
+            through === 'none', through);
+
+        await js(page, `(() => {
+          window.__rtsBad = { contextmenu: 0, selectstart: 0 };
+          window.addEventListener('contextmenu', (event) => { if (!event.defaultPrevented) window.__rtsBad.contextmenu++; });
+          window.addEventListener('selectstart', (event) => { if (!event.defaultPrevented) window.__rtsBad.selectstart++; });
+        })()`);
+        const point = async (id: string, offsetX = 0): Promise<[number, number] | null> => {
+            const got = await js(page, `(() => {
+              const el = document.querySelector('[data-rts-control="${id}"]');
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              return [r.left + ${offsetX}, r.top + r.height / 2];
+            })()`);
+            return Array.isArray(got) && typeof got[0] === 'number' && typeof got[1] === 'number' ? [got[0], got[1]] : null;
+        };
+        const f = await Fingers.on(page, client.ctx, 'chromium');
+        const esc = await point('esc');
+        if (esc === null) {
+            res.check(`${tag}: the Esc key is on screen`, false);
+        } else {
+            await f.down([1, esc[0], esc[1]]);
+            await sleep(850);
+            const held = await js(page, '!!(window.webrtcInput && window.webrtcInput._keyDownList && window.webrtcInput._keyDownList.Escape)');
+            const quiet = await js(page, `window.__rtsBad.contextmenu === 0 && window.__rtsBad.selectstart === 0 &&
+                (!window.getSelection || String(window.getSelection()) === '')`);
+            res.check(`${tag}: a held RTS key stays held without selecting text or opening a context menu`,
+                held === true && quiet === true,
+                r({ held, quiet }));
+            await f.up(1);
+            await sleep(100);
+            const released = await js(page, '!!(window.webrtcInput && window.webrtcInput._keyDownList && window.webrtcInput._keyDownList.Escape)');
+            res.check(`${tag}: lifting the RTS key releases it`, released === false, released);
+        }
+
+        const right = await point('mouse-right');
+        if (right === null) {
+            res.check(`${tag}: the right mouse key is on screen`, false);
+        } else {
+            await f.down([1, right[0], right[1]]);
+            await sleep(100);
+            const held = await js(page, 'window.webrtcInput ? window.webrtcInput.buttonMask : -1');
+            await f.up(1);
+            await sleep(100);
+            const released = await js(page, 'window.webrtcInput ? window.webrtcInput.buttonMask : -1');
+            res.check(`${tag}: the right mouse key holds and releases the pointer button`,
+                typeof held === 'number' && (held & 4) !== 0 && typeof released === 'number' && (released & 4) === 0,
+                r({ held, released }));
+        }
+
+        const digit = await point('digits', 10);
+        if (digit === null) {
+            res.check(`${tag}: the digits selector is on screen`, false);
+        } else {
+            await f.down([1, digit[0], digit[1]]);
+            await sleep(300);
+            const held = await js(page, '!!(window.webrtcInput && window.webrtcInput._keyDownList && window.webrtcInput._keyDownList.Digit1)');
+            await f.up(1);
+            await sleep(100);
+            const released = await js(page, '!!(window.webrtcInput && window.webrtcInput._keyDownList && window.webrtcInput._keyDownList.Digit1)');
+            res.check(`${tag}: holding the digits selector sends and releases the value under the finger`,
+                held === true && released === false, r({ held, released }));
+        }
+
+        const rtsSwitch = await trackpadButton({ client, engine: 'chromium' }, page, 'default', '.rts-touch-button');
+        const on = await js(page, 'window.webrtcInput ? window.webrtcInput._rtsTouchMode : null');
+        res.check(`${tag}: the RTS gesture switch reaches the input handler`,
+            rtsSwitch && on === true, `offered ${rtsSwitch}, on ${r(on)}`);
+        await page.reload({ waitUntil: 'load' });
+        await waitVideo(page, 'websockets');
+        const kept = await js(page, 'window.webrtcInput ? window.webrtcInput._rtsTouchMode : null');
+        const overlay = await js(page, '!!document.querySelector(".rts-keyboard")');
+        res.check(`${tag}: both RTS switches survive a reload`, kept === true && overlay === true,
+            r({ kept, overlay }));
+    } finally {
+        await client?.close();
+        await host.stop();
+    }
+}
+
 for (const which of ['x11', 'wl']) {
     test(which, async () => {
         const res = new Checks(`touch-controls-${which}`);
@@ -661,6 +762,7 @@ for (const which of ['x11', 'wl']) {
                         await keyboardPostureBlock(host, res, dashboard, engine);
                     }
                 }
+                await rtsBlock(host, res);
             } else {
                 for (const mode of ['websockets', 'webrtc']) for (const engine of ENGINES) await waylandBlock(host, res, mode, engine);
             }

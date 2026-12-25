@@ -28,6 +28,12 @@ export const TRACKPAD_SPEED_KEY = 'trackpad_speed';
 /** The storage key, under the dashboards' prefix, of one-finger scrolling (`Input.setTouchScrollMode`; the cores keep it). */
 export const TOUCH_SCROLL_KEY = 'touch_scroll';
 
+/** The storage key, under the dashboards' prefix, of RTS touch/trackpad gestures (`Input.setRtsTouchMode`; the cores keep it). */
+export const RTS_TOUCH_KEY = 'rts_touch';
+
+/** The storage key, under the dashboards' prefix, of the fixed RTS keyboard overlay (the dashboard keeps it). */
+export const RTS_KEYBOARD_KEY = 'rts_keyboard';
+
 /** The palette's one-shot keys, as [label, `key`, `code`]. */
 export const PALETTE_KEYS: Array<[string, string, string]> = [
     ...Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, `F${i + 1}`, `F${i + 1}`] as [string, string, string]),

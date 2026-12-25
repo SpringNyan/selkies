@@ -143,7 +143,7 @@ export function useLayoutTool(): ToolSpec | null {
  */
 export function useTouchTools(bar: BarState): ToolSpec[] {
   const actions = useActions();
-  const specs = [actions.touchGamepad, actions.trackpad, actions.touchScroll, actions.keyboardButton]
+  const specs = [actions.touchGamepad, actions.trackpad, actions.touchScroll, actions.rtsTouch, actions.rtsKeyboard, actions.keyboardButton]
     .filter((action): action is Action => action !== null)
     .map(actionSpec);
   if (actions.softKeys) {

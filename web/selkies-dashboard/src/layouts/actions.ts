@@ -17,7 +17,7 @@
  * @module
  */
 import * as React from "react";
-import { Crosshair, Gamepad2, Gauge, Hand, Keyboard, Maximize, Touchpad } from "lucide-react";
+import { Crosshair, Gamepad2, Gauge, Hand, KeyRound, Keyboard, Maximize, MousePointer2, Touchpad } from "lucide-react";
 import { STREAMS, type StreamSpec } from "@/panels/catalog";
 import { useDashboard } from "@/state/dashboard";
 import { getPrefixedKey, onCoreMessage } from "@/utils";
@@ -55,6 +55,10 @@ export interface Actions {
   trackpad: Action | null;
   /** One-finger scrolling on a touch client, offered while trackpad mode is off. */
   touchScroll: Action | null;
+  /** RTS touch and trackpad gesture semantics on a touch client. */
+  rtsTouch: Action | null;
+  /** The fixed RTS keyboard overlay on a touch client. */
+  rtsKeyboard: Action | null;
   /** The floating button that pops the system's on-screen keyboard, on a touch client. */
   keyboardButton: Action | null;
   /** Whether a touch client gets the soft keys: the keys, or with only the trackpad allowed its speed while it is on. */
@@ -87,6 +91,14 @@ export function useActions(): Actions {
     touchScroll: touch && r.trackpad && !d.trackpad ? {
       className: "touch-scroll-button", label: t("touchScrollTitle"), title: t("touchScrollTitle"),
       icon: Hand, active: d.touchScroll, run: d.toggleTouchScroll,
+    } : null,
+    rtsTouch: touch ? {
+      className: "rts-touch-button", label: t("rtsTouchTitle"), title: t("rtsTouchTitle"),
+      icon: MousePointer2, active: d.rtsTouch, run: d.toggleRtsTouch,
+    } : null,
+    rtsKeyboard: touch ? {
+      className: "rts-keyboard-button", label: t("rtsKeyboardTitle"), title: t("rtsKeyboardTitle"),
+      icon: KeyRound, active: d.rtsKeyboard, run: d.toggleRtsKeyboard,
     } : null,
     keyboardButton: touch && r.keyboardButton ? {
       className: "keyboard-toggle-button", label: t("keyboardButtonToggleTitle"), title: t("keyboardButtonToggleTitle"),

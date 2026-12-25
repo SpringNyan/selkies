@@ -1,0 +1,399 @@
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+/**
+ * The fixed Winlator RTS keyboard: its layout, hit-tested buttons and the two
+ * circular range selectors the dashboard paints over the stream.
+ *
+ * The model has no DOM: the dashboard translates pointer events into
+ * `pointerDown`/`pointerMove`/`pointerUp` calls and renders the returned range
+ * views. Buttons press on contact and release on lift, and a finger that
+ * slides off a button keeps holding it, as Winlator does. A range selector
+ * pages through its values without sending them; a tap or a held value sends
+ * a key, while scrolling sends nothing.
+ */
+
+/** One key event the controller asks the dashboard to dispatch. */
+export interface RtsKeyDescriptor {
+    key: string;
+    code: string;
+    shiftedKey?: string;
+    modifier?: 'Control' | 'Alt' | 'Shift';
+}
+
+/** Fields every fixed control carries. */
+interface RtsKeyboardControlBase {
+    id: string;
+    label: string;
+    /** Center in fractions of the viewport. */
+    x: number;
+    y: number;
+    /** Size in viewport-width hundredths, matching Winlator's snapping size. */
+    width: number;
+    height: number;
+}
+
+/** A fixed keyboard or pointer key. */
+export interface RtsKeyboardKeyControl extends RtsKeyboardControlBase {
+    kind: 'key';
+    descriptor: RtsKeyDescriptor;
+}
+
+/** A fixed mouse button key. */
+export interface RtsKeyboardPointerControl extends RtsKeyboardControlBase {
+    kind: 'pointer';
+    button: number;
+}
+
+/** A fixed circular range selector. */
+export interface RtsKeyboardRangeControl extends RtsKeyboardControlBase {
+    kind: 'range';
+    range: 'digits' | 'letters';
+    visible: number;
+}
+
+/** One fixed control of the RTS layout. */
+export type RtsKeyboardControl = RtsKeyboardKeyControl | RtsKeyboardPointerControl | RtsKeyboardRangeControl;
+
+/** A selector's current display window. */
+export interface RtsRangeView {
+    /** The first value index drawn at the left edge. */
+    from: number;
+    /** Fraction of one value slot by which the strip is shifted. */
+    fraction: number;
+    /** Number of values in the range. */
+    max: number;
+    /** Number of value slots visible at once. */
+    visible: number;
+}
+
+/** The host that receives the model's key and pointer-button events. */
+export interface RtsKeyboardHost {
+    key(descriptor: RtsKeyDescriptor, down: boolean): void;
+    pointerButton(button: number, down: boolean): void;
+}
+
+/** The timings Winlator's RTS selectors use. */
+export interface RtsKeyboardTimings {
+    tapMaxMs: number;
+    scrollSlopPx: number;
+    tapReleaseMs: number;
+}
+
+/** Winlator's selector timings: tap under 200 ms, scroll after 10 px, release 30 ms after a tap. */
+export const RTS_KEYBOARD_TIMINGS: RtsKeyboardTimings = {
+    tapMaxMs: 200,
+    scrollSlopPx: 10,
+    tapReleaseMs: 30,
+};
+
+/** The fixed Winlator RTS layout (v11 controls-1.icp). */
+export const RTS_KEYBOARD_CONTROLS: readonly RtsKeyboardControl[] = [
+    { id: 'esc', kind: 'key', label: 'Esc', x: 0.06862745434045792, y: 0.35555556416511536, width: 5, height: 5,
+        descriptor: { key: 'Escape', code: 'Escape' } },
+    { id: 'del', kind: 'key', label: 'Del', x: 0.12745098769664764, y: 0.35555556416511536, width: 5, height: 5,
+        descriptor: { key: 'Delete', code: 'Delete' } },
+    { id: 'tab', kind: 'key', label: 'Tab', x: 0.06862745434045792, y: 0.4888888895511627, width: 5, height: 5,
+        descriptor: { key: 'Tab', code: 'Tab' } },
+    { id: 'up', kind: 'key', label: '↑', x: 0.12745098769664764, y: 0.4888888895511627, width: 5, height: 5,
+        descriptor: { key: 'ArrowUp', code: 'ArrowUp' } },
+    { id: 'left', kind: 'key', label: '←', x: 0.06862745434045792, y: 0.6222222447395325, width: 5, height: 5,
+        descriptor: { key: 'ArrowLeft', code: 'ArrowLeft' } },
+    { id: 'right', kind: 'key', label: '→', x: 0.12745098769664764, y: 0.6222222447395325, width: 5, height: 5,
+        descriptor: { key: 'ArrowRight', code: 'ArrowRight' } },
+    { id: 'shift', kind: 'key', label: 'Shift', x: 0.06862745434045792, y: 0.7555555701255798, width: 5, height: 5,
+        descriptor: { key: 'Shift', code: 'ShiftLeft', modifier: 'Shift' } },
+    { id: 'down', kind: 'key', label: '↓', x: 0.12745098769664764, y: 0.7555555701255798, width: 5, height: 5,
+        descriptor: { key: 'ArrowDown', code: 'ArrowDown' } },
+    { id: 'ctrl', kind: 'key', label: 'Ctrl', x: 0.06862745434045792, y: 0.8888888955116272, width: 5, height: 5,
+        descriptor: { key: 'Control', code: 'ControlLeft', modifier: 'Control' } },
+    { id: 'alt', kind: 'key', label: 'Alt', x: 0.12745098769664764, y: 0.8888888955116272, width: 5, height: 5,
+        descriptor: { key: 'Alt', code: 'AltLeft', modifier: 'Alt' } },
+    { id: 'mouse-right', kind: 'pointer', label: 'RMB', button: 2, x: 0.8721405267715454, y: 0.7555555701255798,
+        width: 5, height: 5 },
+    { id: 'backspace', kind: 'key', label: 'Bksp', x: 0.9309640526771545, y: 0.7555555701255798, width: 5, height: 5,
+        descriptor: { key: 'Backspace', code: 'Backspace' } },
+    { id: 'space', kind: 'key', label: 'Space', x: 0.8721405267715454, y: 0.8888888955116272, width: 5, height: 5,
+        descriptor: { key: ' ', code: 'Space' } },
+    { id: 'enter', kind: 'key', label: 'Enter', x: 0.9309640526771545, y: 0.8888888955116272, width: 5, height: 5,
+        descriptor: { key: 'Enter', code: 'Enter' } },
+    { id: 'digits', kind: 'range', label: '0-9', range: 'digits', visible: 6,
+        x: 0.1568627506494522, y: 0.08888889104127884, width: 24, height: 4 },
+    { id: 'letters', kind: 'range', label: 'A-Z', range: 'letters', visible: 6,
+        x: 0.843137264251709, y: 0.08888889104127884, width: 24, height: 4 },
+];
+
+/** The number of values a range selector pages through. */
+function rangeMax(control: RtsKeyboardRangeControl): number {
+    return control.range === 'digits' ? 10 : 26;
+}
+
+/**
+ * The visible label of one value index in a selector.
+ * @param control
+ * @param index
+ * @returns
+ */
+export function rtsRangeLabel(control: RtsKeyboardRangeControl, index: number): string {
+    const max = rangeMax(control);
+    const value = ((index % max) + max) % max;
+    if (control.range === 'digits') return String((value + 1) % 10);
+    return String.fromCharCode(65 + value);
+}
+
+/**
+ * The key one value index in a selector sends.
+ * @param control
+ * @param index
+ * @returns
+ */
+function rangeDescriptor(control: RtsKeyboardRangeControl, index: number): RtsKeyDescriptor {
+    const max = rangeMax(control);
+    const value = ((index % max) + max) % max;
+    if (control.range === 'digits') {
+        const digit = (value + 1) % 10;
+        const shifted = '!@#$%^&*()';
+        return { key: String(digit), code: `Digit${digit}`, shiftedKey: shifted[(digit + 9) % 10] };
+    }
+    const letter = String.fromCharCode(65 + value);
+    return { key: letter.toLowerCase(), code: `Key${letter}`, shiftedKey: letter };
+}
+
+/** One pointer's ownership of a fixed key or pointer button. */
+interface KeyPointer {
+    kind: 'key';
+    controlId: string;
+    descriptor: RtsKeyDescriptor;
+}
+
+/** One pointer's ownership of the right-button key. */
+interface PointerControlPointer {
+    kind: 'pointer';
+    controlId: string;
+    button: number;
+}
+
+/** One pointer's ownership of a selector. */
+interface RangePointer {
+    kind: 'range';
+    controlId: string;
+    control: RtsKeyboardRangeControl;
+    lastX: number;
+    startTime: number;
+    descriptor: RtsKeyDescriptor;
+    scrolling: boolean;
+    held: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+}
+
+/** A pointer's current ownership. */
+type KeyboardPointer = KeyPointer | PointerControlPointer | RangePointer;
+
+/** A selector's persistent scroll offset and pending tap release. */
+interface RangeState {
+    offsetSlots: number;
+    tapRelease: { descriptor: RtsKeyDescriptor; timer: ReturnType<typeof setTimeout> | null } | null;
+}
+
+/**
+ * The fixed RTS keyboard's input model. It presses and releases keys and the
+ * right mouse button through its host, and never edits the layout.
+ */
+export class RtsKeyboardController {
+    private readonly host: RtsKeyboardHost;
+    private readonly timings: RtsKeyboardTimings;
+
+    private readonly controls = new Map<string, RtsKeyboardControl>();
+    private readonly owners = new Map<string, number>();
+    private readonly pointers = new Map<number, KeyboardPointer>();
+    private readonly ranges = new Map<string, RangeState>();
+
+    /**
+     * @param host Receives the key and pointer-button events.
+     * @param timings The selector timings; Winlator's by default.
+     */
+    constructor(host: RtsKeyboardHost, timings: RtsKeyboardTimings = RTS_KEYBOARD_TIMINGS) {
+        this.host = host;
+        this.timings = timings;
+        for (const control of RTS_KEYBOARD_CONTROLS) this.controls.set(control.id, control);
+    }
+
+    /**
+     * Starts one control press. A control already owned, or a pointer already
+     * down, is refused.
+     * @param pointerId The browser pointer id.
+     * @param controlId The fixed control's id.
+     * @param x The pointer's local X in the control, in pixels.
+     * @param width The control's rendered width, in pixels.
+     * @returns Whether the press was accepted.
+     */
+    pointerDown(pointerId: number, controlId: string, x: number, width: number): boolean {
+        const control = this.controls.get(controlId);
+        if (!control || this.owners.has(controlId) || this.pointers.has(pointerId)) return false;
+        if (control.kind === 'key') {
+            this.owners.set(controlId, pointerId);
+            this.pointers.set(pointerId, { kind: 'key', controlId, descriptor: control.descriptor });
+            this.host.key(control.descriptor, true);
+            return true;
+        }
+        if (control.kind === 'pointer') {
+            this.owners.set(controlId, pointerId);
+            this.pointers.set(pointerId, { kind: 'pointer', controlId, button: control.button });
+            this.host.pointerButton(control.button, true);
+            return true;
+        }
+        if (!(width > 0)) return false;
+        this.owners.set(controlId, pointerId);
+        const state = this.rangeState(controlId);
+        this.flushTapRelease(state);
+        const itemSize = width / control.visible;
+        const max = rangeMax(control);
+        let index = Math.floor(x / itemSize - state.offsetSlots) % max;
+        if (index < 0) index += max;
+        const descriptor = rangeDescriptor(control, index);
+        const pointer: RangePointer = {
+            kind: 'range', controlId, control, lastX: x, startTime: performance.now(),
+            descriptor, scrolling: false, held: false, timer: null,
+        };
+        pointer.timer = setTimeout((): void => {
+            if (this.pointers.get(pointerId) !== pointer || pointer.scrolling) return;
+            pointer.timer = null;
+            pointer.held = true;
+            this.host.key(pointer.descriptor, true);
+        }, this.timings.tapMaxMs);
+        this.pointers.set(pointerId, pointer);
+        return true;
+    }
+
+    /**
+     * Moves one pointer over a selector. Once one move travels the scroll
+     * threshold the strip follows the finger and sends nothing.
+     * @param pointerId
+     * @param x The pointer's local X in the control, in pixels.
+     * @param width The control's rendered width, in pixels.
+     */
+    pointerMove(pointerId: number, x: number, width: number): void {
+        const pointer = this.pointers.get(pointerId);
+        if (!pointer || pointer.kind !== 'range' || !(width > 0)) return;
+        const delta = x - pointer.lastX;
+        pointer.lastX = x;
+        if (!pointer.scrolling && Math.abs(delta) >= this.timings.scrollSlopPx) {
+            pointer.scrolling = true;
+            if (pointer.timer !== null) {
+                clearTimeout(pointer.timer);
+                pointer.timer = null;
+            }
+        }
+        if (!pointer.scrolling) return;
+        const state = this.rangeState(pointer.controlId);
+        const max = rangeMax(pointer.control);
+        const itemSize = width / pointer.control.visible;
+        state.offsetSlots += delta / itemSize;
+        state.offsetSlots = ((state.offsetSlots % max) + max) % max;
+    }
+
+    /**
+     * Lifts one pointer. A selector click sends press and release, a held
+     * value sends its release, and a scrolled strip sends nothing.
+     * @param pointerId
+     * @param cancel Whether the pointer was canceled instead of lifted.
+     */
+    pointerUp(pointerId: number, cancel: boolean = false): void {
+        const pointer = this.pointers.get(pointerId);
+        if (!pointer) return;
+        this.owners.delete(pointer.controlId);
+        this.pointers.delete(pointerId);
+        if (pointer.kind === 'key') {
+            this.host.key(pointer.descriptor, false);
+            return;
+        }
+        if (pointer.kind === 'pointer') {
+            this.host.pointerButton(pointer.button, false);
+            return;
+        }
+        if (pointer.timer !== null) {
+            clearTimeout(pointer.timer);
+            pointer.timer = null;
+        }
+        if (cancel) {
+            if (pointer.held) this.host.key(pointer.descriptor, false);
+            return;
+        }
+        if (pointer.held) {
+            this.host.key(pointer.descriptor, false);
+            return;
+        }
+        if (pointer.scrolling) return;
+        if (performance.now() - pointer.startTime >= this.timings.tapMaxMs) return;
+        this.host.key(pointer.descriptor, true);
+        const state = this.rangeState(pointer.controlId);
+        const release = { descriptor: pointer.descriptor, timer: null as ReturnType<typeof setTimeout> | null };
+        release.timer = setTimeout((): void => {
+            if (state.tapRelease !== release) return;
+            state.tapRelease = null;
+            this.host.key(release.descriptor, false);
+        }, this.timings.tapReleaseMs);
+        state.tapRelease = release;
+    }
+
+    /** Cancels one pointer without a tap. */
+    pointerCancel(pointerId: number): void {
+        this.pointerUp(pointerId, true);
+    }
+
+    /**
+     * The current display window of a selector.
+     * @param controlId
+     * @returns
+     */
+    rangeView(controlId: string): RtsRangeView {
+        const control = this.controls.get(controlId);
+        if (!control || control.kind !== 'range') return { from: 0, fraction: 0, max: 1, visible: 1 };
+        const state = this.rangeState(controlId);
+        const max = rangeMax(control);
+        const scrollOffset = ((-state.offsetSlots % max) + max) % max;
+        const whole = Math.floor(scrollOffset);
+        return { from: whole % max, fraction: scrollOffset - whole, max, visible: control.visible };
+    }
+
+    /** Releases every held key and pointer button and cancels every timer. */
+    reset(): void {
+        for (const pointer of this.pointers.values()) {
+            if (pointer.kind === 'key') {
+                this.host.key(pointer.descriptor, false);
+            } else if (pointer.kind === 'pointer') {
+                this.host.pointerButton(pointer.button, false);
+            } else {
+                if (pointer.timer !== null) clearTimeout(pointer.timer);
+                if (pointer.held) this.host.key(pointer.descriptor, false);
+            }
+        }
+        this.pointers.clear();
+        this.owners.clear();
+        for (const state of this.ranges.values()) {
+            if (!state.tapRelease) continue;
+            if (state.tapRelease.timer !== null) clearTimeout(state.tapRelease.timer);
+            this.host.key(state.tapRelease.descriptor, false);
+            state.tapRelease = null;
+        }
+    }
+
+    private rangeState(controlId: string): RangeState {
+        let state = this.ranges.get(controlId);
+        if (!state) {
+            state = { offsetSlots: 0, tapRelease: null };
+            this.ranges.set(controlId, state);
+        }
+        return state;
+    }
+
+    private flushTapRelease(state: RangeState): void {
+        if (!state.tapRelease) return;
+        if (state.tapRelease.timer !== null) clearTimeout(state.tapRelease.timer);
+        this.host.key(state.tapRelease.descriptor, false);
+        state.tapRelease = null;
+    }
+}

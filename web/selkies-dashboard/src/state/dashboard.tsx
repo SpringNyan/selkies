@@ -24,13 +24,15 @@
  * `KeyboardEvent`s on `window`, which the core's input handler consumes like
  * real ones, under `setSynth`; a second display opens as a new window on the
  * `#display2-<direction>` fragment, placed with the Window Management API
- * where the browser offers it.
+ * where the browser offers it. The RTS touch switch is posted to the core
+ * (`setRtsTouchMode`) and kept in its storage; the RTS keyboard overlay switch
+ * is this dashboard's own and kept in the page's storage.
  * @module
  */
 import * as React from "react";
 import { sessionPageURL } from "../../../selkies-web-core/lib/page-url.ts";
 import { showVirtualKeyboard as raiseVirtualKeyboard } from "../../../selkies-web-core/lib/virtual-keyboard.ts";
-import { PALETTE_CHORDS, PALETTE_KEYS, TOUCH_SCROLL_KEY, TRACKPAD_SPEEDS, TRACKPAD_SPEED_KEY, USER_CHORDS_KEY, chordEvents,
+import { PALETTE_CHORDS, PALETTE_KEYS, RTS_KEYBOARD_KEY, RTS_TOUCH_KEY, TOUCH_SCROLL_KEY, TRACKPAD_SPEEDS, TRACKPAD_SPEED_KEY, USER_CHORDS_KEY, chordEvents,
   formatChord, parseChord, readUserChords, writeUserChords, type ChordEvent } from "../../../selkies-web-core/lib/touch-controls.ts";
 import { computeRenderableSettings, getLastServerSettings, getPrefixedKey, getPrintJobs, hardwareKeyboard,
   isMobileClient, isSecondaryDisplay, isViewerUrlMode, onCoreMessage, serverSettingsOf, storedBool, type Renderable, type ServerSettings } from "@/utils";
@@ -120,6 +122,12 @@ export interface DashboardState {
   /** A one-finger drag in direct touch scrolls rather than drags. */
   touchScroll: boolean;
   toggleTouchScroll: () => void;
+  /** RTS touch and trackpad gesture semantics. */
+  rtsTouch: boolean;
+  toggleRtsTouch: () => void;
+  /** The fixed, non-editable Winlator RTS keyboard overlay. */
+  rtsKeyboard: boolean;
+  toggleRtsKeyboard: () => void;
   /**
    * The floating on-screen keyboard button is wanted: on unless turned off,
    * and while a hardware keyboard is in use only where the user turned it on.
@@ -219,6 +227,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return TRACKPAD_SPEEDS.includes(stored) ? stored : 1;
   });
   const [touchScroll, setTouchScroll] = React.useState(() => storedBool(TOUCH_SCROLL_KEY, false));
+  const [rtsTouch, setRtsTouch] = React.useState(() => storedBool(RTS_TOUCH_KEY, false));
+  const [rtsKeyboard, setRtsKeyboard] = React.useState(() => storedBool(RTS_KEYBOARD_KEY, false));
   const [keyboardButton, setKeyboardButton] = React.useState(true);
   // Turned on by the user, which outranks a hardware keyboard's verdict.
   const [keyboardButtonPinned, setKeyboardButtonPinned] = React.useState(false);
@@ -346,6 +356,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(getPrefixedKey("stats_strip"), String(statsOpen));
   }, [statsOpen]);
 
+  React.useEffect(() => {
+    localStorage.setItem(getPrefixedKey(RTS_KEYBOARD_KEY), String(rtsKeyboard));
+  }, [rtsKeyboard]);
+
   const toggleGamepad = React.useCallback(() => {
     setGamepad((enabled) => {
       post({ type: "gamepadControl", enabled: !enabled });
@@ -373,6 +387,18 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       post({ type: "setTouchScroll", value: !active });
       return !active;
     });
+  }, []);
+
+  /** RTS gestures are client-only; the core persists and applies them. */
+  const toggleRtsTouch = React.useCallback(() => {
+    setRtsTouch((active) => {
+      post({ type: "setRtsTouchMode", value: !active });
+      return !active;
+    });
+  }, []);
+
+  const toggleRtsKeyboard = React.useCallback(() => {
+    setRtsKeyboard((active) => !active);
   }, []);
 
   /** Turns the button off where it shows, else on and pinned against a hardware keyboard's verdict. */
@@ -550,6 +576,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     setTrackpadSpeed,
     touchScroll,
     toggleTouchScroll,
+    rtsTouch,
+    toggleRtsTouch,
+    rtsKeyboard,
+    toggleRtsKeyboard,
     keyboardButton: keyboardButtonShown,
     toggleKeyboardButton,
     showVirtualKeyboard,

@@ -26,6 +26,7 @@ import { FilesDialog } from "@/panels/files";
 import { FileDialogPrompt } from "@/panels/file-dialogs";
 import { VirtualKeyboardButton } from "@/panels/gamepads";
 import { ConnectionIndicator, Notices, Toaster } from "@/panels/notices";
+import RtsKeyboard from "@/panels/rts-keyboard";
 import { ViewerControls } from "@/panels/viewer-controls";
 import { ScreenPlacement } from "@/panels/screen-placement";
 import { SettingsProvider } from "@/state/settings-context";
@@ -73,6 +74,7 @@ export default function App({ dashboardRoot }: AppProps) {
         <SettingsProvider>
           <TooltipProvider>
             {ReactDOM.createPortal(<Chrome />, dashboardRoot)}
+            <RtsKeyboard />
             <ConnectionIndicator />
             <Notices />
             <FileDialogPrompt />

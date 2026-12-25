@@ -52,7 +52,10 @@
  * Under pointer lock the payload is a relative delta, scaled to server pixels
  * and quantized with a carried remainder. Gaming mode is document fullscreen
  * plus pointer and keyboard lock. Touch is direct (tap, drag, long-press right
- * click, two-finger scroll and pinch) or a trackpad emulation. Wheel events are
+ * click, two-finger scroll and pinch) or a trackpad emulation. With
+ * `setRtsTouchMode` the RTS gesture layer (`lib/rts-touch.ts`) turns long
+ * presses and two- and three-finger gestures into held buttons and drags.
+ * Wheel events are
  * classified as discrete wheel or trackpad and accumulated in fractional
  * notches so no distance is lost; a macOS wheel, whose deltas the system
  * accelerates past any notch size, is one notch a detent (`_isDetentWheel`),
@@ -83,6 +86,7 @@
 import { GamepadManager } from './gamepad.ts';
 import { Queue, isMacDesktop } from './util.ts';
 import { elementByTag, isElement, isRecord, isTag, nodeOr } from './narrow.ts';
+import { RtsTouchController } from './rts-touch.ts';
 
 /** One relative move sent past the last pointer echo: its sequence number and its deltas. */
 type EchoDelta = [seq: number, dx: number, dy: number];
@@ -2016,6 +2020,9 @@ export class Input {
     _TAP_THRESHOLD_DISTANCE_SQ!: number;
     _TAP_MAX_DURATION!: number;
     _touchScrollMode!: boolean;
+    /** Whether RTS touch and trackpad gesture semantics are on (`setRtsTouchMode`). */
+    _rtsTouchMode!: boolean;
+    _rtsTouch!: RtsTouchController;
     _trackpadMode!: boolean;
     _trackpadTouches!: Map<number, TrackpadTouch>;
     _trackpadGestureMode!: string | null;
@@ -2253,7 +2260,43 @@ export class Input {
         this._TAP_MAX_DURATION = 250;
         /** Whether a one-finger drag in direct touch scrolls rather than drags (`setTouchScrollMode`). */
         this._touchScrollMode = false;
+        this._rtsTouchMode = false;
         this._trackpadMode = false;
+        this._rtsTouch = new RtsTouchController({
+            isTouchScrollMode: () => this._touchScrollMode,
+            point: (clientX, clientY) => this._calculateTouchCoordinates({ clientX, clientY }),
+            sendPointerState: () => this._sendRtsPointerState(),
+            pressButton: (bit) => {
+                const owned = (this.buttonMask & bit) === 0;
+                this.buttonMask |= bit;
+                this._sendRtsPointerState();
+                return owned;
+            },
+            releaseButton: (bit) => {
+                this.buttonMask &= ~bit;
+                this._sendRtsPointerState();
+            },
+            twoFingerStart: (ax, ay, bx, by) => this._twoFingerStart(ax, ay, bx, by),
+            twoFingerMove: (ax, ay, bx, by) => this._twoFingerMove(ax, ay, bx, by),
+            twoFingerKind: () => this._twoFinger?.kind ?? null,
+            clearTwoFinger: () => { this._twoFinger = null; },
+            trackpadMove: (touch, x, y, t) => this._trackpadMove(touch, x, y, t),
+            noteHandoff: () => { this._trackpadHandoffAt = performance.now(); },
+            isNativeTarget: (target) => this._targetHasClass(target, WHITELIST_CLASS),
+            preventDefault: (event, stop) => {
+                if (!stop && !this.element.contains(nodeOr(event.target))) return;
+                event.preventDefault();
+                if (stop) event.stopPropagation();
+            },
+        }, {
+            longPressMs: LONG_PRESS_MS,
+            longPressMaxMovementSq: LONG_PRESS_MAX_MOVEMENT_SQ,
+            longPressSettleMs: LONG_PRESS_SETTLE_MS,
+            tapThresholdSq: this._TAP_THRESHOLD_DISTANCE_SQ,
+            tapMaxDuration: this._TAP_MAX_DURATION,
+            twoFingerSlopPx: TWO_FINGER_SLOP_PX,
+            trackpadTapHoldMs: TRACKPAD_TAP_HOLD_MS,
+        });
         this._trackpadTouches = new Map();
         this._trackpadGestureMode = null;
         /** Pending release of the button a trackpad tap pressed; a touch landing before it fires drags. */
@@ -2918,6 +2961,7 @@ export class Input {
      * release among them, and releases the buttons they or a press held.
      */
     _resetPointerState(): void {
+        if (this._rtsTouch) this._rtsTouch.reset();
         if (this._activeTouches) this._activeTouches.clear();
         this._activeTouchIdentifier = null;
         this._isTwoFingerGesture = false;
@@ -5073,6 +5117,19 @@ export class Input {
         this._sendPointer([ "m", this.x, this.y, this.buttonMask, 0 ], false);
     }
 
+    /**
+     * Sends the current button mask the way the active touch mode addresses
+     * the pointer: as relative motion in trackpad mode, else as the absolute
+     * pointer state (or a zero delta under pointer lock).
+     */
+    _sendRtsPointerState(): void {
+        if (this._trackpadMode) {
+            this._sendPointer([ "m2", 0, 0, this.buttonMask, 0 ], false);
+            return;
+        }
+        this._sendMouseState();
+    }
+
     /** Switches trackpad emulation, clearing touch state and any held button. */
     setTrackpadMode(enabled: boolean): void {
         const newMode = !!enabled;
@@ -5113,6 +5170,35 @@ export class Input {
         if (this._touchScrollMode === newMode) return;
         this._touchScrollMode = newMode;
         this._resetPointerState();
+    }
+
+    /**
+     * Switches RTS touch and trackpad semantics on or off, clearing every
+     * gesture in flight and releasing the buttons it held.
+     * @param enabled
+     */
+    setRtsTouchMode(enabled: boolean): void {
+        const newMode = !!enabled;
+        if (this._rtsTouchMode === newMode) return;
+        this._rtsTouchMode = newMode;
+        this._resetPointerState();
+    }
+
+    /**
+     * Sets one pointer button for the RTS keyboard overlay, which has no
+     * pointer position of its own: the remote pointer stays where it is.
+     * @param button The browser button number.
+     * @param down Whether the button is held.
+     */
+    setPointerButton(button: number, down: boolean): void {
+        if (!Number.isInteger(button) || button < 0 || button > 7) return;
+        const bit = 1 << button;
+        if (down) {
+            this.buttonMask |= bit;
+        } else {
+            this.buttonMask &= ~bit;
+        }
+        this._sendRtsPointerState();
     }
 
     /**
@@ -5420,6 +5506,10 @@ export class Input {
      */
     _handleTouchEvent(event: TouchEvent): void {
         if (this._trackpadMode) {
+            if (this._rtsTouchMode) {
+                this._rtsTouch.handleTrackpadEvent(event);
+                return;
+            }
             this._handleTrackpadEvent(event);
             return;
         }
@@ -5429,6 +5519,10 @@ export class Input {
             return;
         }
         if (!this._guac_markEvent(event)) return;
+        if (this._rtsTouchMode) {
+            this._rtsTouch.handleTouchEvent(event);
+            return;
+        }
         const type = event.type;
         // When the finger moved, not when the handler runs: a main thread busy decoding the
         // stream runs a lift's handler late, which would time a quick tap past a tap's length
@@ -6964,6 +7058,7 @@ export class Input {
         this.cursorDiv.style.display = 'none';
         this.send("kr");
         this.resetKeyboard();
+        if (this._rtsTouch) this._rtsTouch.reset();
         this._activeTouches.clear();
         this._activeTouchIdentifier = null;
         this._isTwoFingerGesture = false;
