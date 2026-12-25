@@ -102,6 +102,7 @@ interface DirectGesture {
     holdTimer: ReturnType<typeof setTimeout> | null;
     ownedBit: number;
     tapBit: number;
+    preHoldTravelSq: number;
 }
 
 /** The phase of a trackpad RTS gesture. */
@@ -119,6 +120,7 @@ interface TrackpadGesture {
     buttonBit: number;
     moveTouch: RtsTrackpadMoveTouch;
     dragMoved: boolean;
+    preHoldTravelSq: number;
 }
 
 /** A trackpad tap's held button and its pending release. */
@@ -127,6 +129,7 @@ interface TapHold {
     count: number;
     owned: boolean;
     timer: ReturnType<typeof setTimeout> | null;
+    picking: boolean;
 }
 
 /** A direct-touch tap's pending release. */
@@ -272,6 +275,7 @@ export class RtsGestureController {
             count, ids, startTime, origins, points,
             phase: count > 3 ? 'cancelled' : 'candidate',
             holdTimer: null, ownedBit: 0, tapBit: count > 3 ? 0 : bitForCount(count),
+            preHoldTravelSq: 0,
         };
         this.directGesture = gesture;
         if (count > 3) {
@@ -305,8 +309,10 @@ export class RtsGestureController {
 
     private directHoldEligible(gesture: DirectGesture): boolean {
         if (gesture.count !== this.directTouches.size) return false;
-        if (this.directTravelSq(gesture) >= this.timings.longPressMaxMovementSq) return false;
-        return gesture.count !== 2 || this.host.twoFingerKind() === null;
+        if (gesture.count === 1) {
+            return this.directTravelSq(gesture) < this.timings.longPressMaxMovementSq;
+        }
+        return gesture.preHoldTravelSq < this.timings.tapThresholdSq;
     }
 
     private beginDirectHold(gesture: DirectGesture): void {
@@ -330,6 +336,13 @@ export class RtsGestureController {
         for (const touch of event.changedTouches) {
             if (gesture.ids.has(touch.identifier)) {
                 gesture.points.set(touch.identifier, { x: touch.clientX, y: touch.clientY });
+            }
+        }
+        if (gesture.phase === 'candidate') {
+            if (event.timeStamp < gesture.startTime + this.timings.longPressMs) {
+                gesture.preHoldTravelSq = Math.max(gesture.preHoldTravelSq, this.directTravelSq(gesture));
+            } else if (gesture.count > 1 && this.directHoldEligible(gesture)) {
+                this.beginDirectHold(gesture);
             }
         }
         if (gesture.phase === 'tapPending') {
@@ -626,7 +639,11 @@ export class RtsGestureController {
             });
         }
         const count = this.trackpadTouches.size;
-        if (this.trackpadGesture?.phase === 'tapPending') return;
+        if (this.trackpadGesture?.phase === 'tapPending') {
+            this.cancelTrackpadGesture();
+            this.startTrackpadCandidate(event.timeStamp);
+            return;
+        }
         const hold = this.tapHold;
         if (hold) {
             if (count === hold.count) {
@@ -642,6 +659,10 @@ export class RtsGestureController {
             if (count < hold.count) {
                 this.cancelTrackpadGesture();
                 this.trackpadGesture = this.makeTrackpadGesture('await', count, event.timeStamp);
+                if (!hold.picking) {
+                    hold.picking = true;
+                    this.scheduleTapHoldRelease(hold, this.timings.trackpadTapHoldMs);
+                }
                 return;
             }
             this.cancelTapHold();
@@ -698,6 +719,7 @@ export class RtsGestureController {
             holdTimer: null, ownedBit: 0, buttonBit: bitForCount(count),
             moveTouch: { lastX: point.x, lastY: point.y, lastT: performance.now(), speed: null },
             dragMoved: false,
+            preHoldTravelSq: 0,
         };
     }
 
@@ -711,21 +733,27 @@ export class RtsGestureController {
                     wait(this.timings.longPressSettleMs, true);
                     return;
                 }
-                if (this.trackpadTouches.size !== gesture.count) return;
-                if (this.trackpadTravelSq(gesture) >= this.timings.tapThresholdSq) return;
-                if (gesture.count === 2 && this.host.twoFingerKind() !== null) return;
+                if (!this.trackpadHoldEligible(gesture)) return;
                 this.beginTrackpadHold(gesture);
             }, ms);
         };
         wait(this.timings.longPressMs - this.timings.longPressSettleMs, false);
     }
 
-    private beginTrackpadHold(gesture: TrackpadGesture): void {
+    private trackpadHoldEligible(gesture: TrackpadGesture): boolean {
+        if (this.trackpadTouches.size !== gesture.count) return false;
+        if (gesture.count === 1) {
+            return this.trackpadTravelSq(gesture) < this.timings.tapThresholdSq;
+        }
+        return gesture.preHoldTravelSq < this.timings.tapThresholdSq;
+    }
+
+    private beginTrackpadHold(gesture: TrackpadGesture, from?: Point): void {
         gesture.phase = 'hold';
         gesture.buttonBit = bitForCount(gesture.count);
         gesture.ownedBit = this.host.pressButton(gesture.buttonBit) ? gesture.buttonBit : 0;
         this.host.clearTwoFinger();
-        const point = this.trackpadCentroid(gesture);
+        const point = from ?? this.trackpadCentroid(gesture);
         gesture.moveTouch.lastX = point.x;
         gesture.moveTouch.lastY = point.y;
         gesture.moveTouch.lastT = performance.now();
@@ -733,6 +761,16 @@ export class RtsGestureController {
     }
 
     private trackpadMoveEvent(event: TouchEvent): void {
+        const priorGesture = this.trackpadGesture;
+        let priorCentroid: Point | null = null;
+        if (priorGesture) {
+            const priorPoints: Point[] = [];
+            for (const id of priorGesture.ids) {
+                const touch = this.trackpadTouches.get(id);
+                if (touch) priorPoints.push({ x: touch.x, y: touch.y });
+            }
+            if (priorPoints.length > 0) priorCentroid = average(priorPoints);
+        }
         const touchedIds = new Set<number>();
         for (const touch of event.changedTouches) {
             const tracked = this.trackpadTouches.get(touch.identifier);
@@ -745,6 +783,13 @@ export class RtsGestureController {
         if (!gesture) {
             for (const id of touchedIds) this.refreshTrackpadLast(id, event.timeStamp);
             return;
+        }
+        if (gesture.phase === 'candidate') {
+            if (event.timeStamp < gesture.startTime + this.timings.longPressMs) {
+                gesture.preHoldTravelSq = Math.max(gesture.preHoldTravelSq, this.trackpadTravelSq(gesture));
+            } else if (gesture.count > 1 && this.trackpadHoldEligible(gesture)) {
+                this.beginTrackpadHold(gesture, priorCentroid ?? undefined);
+            }
         }
         const movedByPointer: number[] = [];
         if (gesture.phase === 'candidate') {
@@ -952,7 +997,13 @@ export class RtsGestureController {
 
     private createTapHold(bit: number, count: number): void {
         this.cancelTapHold();
-        const hold: TapHold = { bit, count, owned: this.host.pressButton(bit), timer: null };
+        const hold: TapHold = { bit, count, owned: this.host.pressButton(bit), timer: null, picking: false };
+        this.scheduleTapHoldRelease(hold, this.timings.trackpadTapHoldMs);
+        this.tapHold = hold;
+    }
+
+    private scheduleTapHoldRelease(hold: TapHold, ms: number): void {
+        if (hold.timer !== null) clearTimeout(hold.timer);
         hold.timer = setTimeout((): void => {
             if (this.tapHold !== hold) return;
             hold.timer = null;
@@ -967,8 +1018,7 @@ export class RtsGestureController {
                 this.cancelTrackpadGesture();
                 this.startTrackpadCandidate(performance.now());
             }
-        }, this.timings.trackpadTapHoldMs);
-        this.tapHold = hold;
+        }, ms);
     }
 
     private clickTrackpadImmediate(bit: number): void {
