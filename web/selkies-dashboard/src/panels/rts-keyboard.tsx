@@ -15,6 +15,7 @@
  * @module
  */
 import * as React from "react";
+import { MousePointer2, Touchpad } from "lucide-react";
 import {
     RTS_KEYBOARD_CONTROLS, RtsKeyboardController, rtsRangeLabel,
     type RtsKeyboardControl, type RtsKeyDescriptor,
@@ -30,13 +31,16 @@ type HeldModifiers = Set<'Control' | 'Alt' | 'Shift'>;
 class RtsKeyboardDispatcher {
     readonly controller: RtsKeyboardController;
     private readonly modifiers: HeldModifiers = new Set();
+    private notify: () => void = () => {};
 
-    constructor() {
+    constructor(toggleInputMode: () => void) {
         this.controller = new RtsKeyboardController({
             key: (descriptor, down) => { this.emitKey(descriptor, down); },
             pointerButton: (button, down) => {
                 window.postMessage({ type: "setRtsPointerButton", value: { button, down } }, window.location.origin);
             },
+            toggleInputMode,
+            changed: () => { this.notify(); },
         });
     }
 
@@ -44,6 +48,14 @@ class RtsKeyboardDispatcher {
     reset(): void {
         this.controller.reset();
         this.modifiers.clear();
+    }
+
+    /** Lets the mounted overlay re-render when the model changes without a pointer event. */
+    subscribe(listener: () => void): () => void {
+        this.notify = listener;
+        return () => {
+            if (this.notify === listener) this.notify = () => {};
+        };
     }
 
     private emitKey(descriptor: RtsKeyDescriptor, down: boolean): void {
@@ -65,6 +77,19 @@ class RtsKeyboardDispatcher {
             cancelable: true,
         }));
     }
+}
+
+/** Whether the viewport is landscape; only that orientation shows the RTS keyboard. */
+function useLandscape(): boolean {
+    const [landscape, setLandscape] = React.useState((): boolean => window.matchMedia('(orientation: landscape)').matches);
+    React.useEffect(() => {
+        const query = window.matchMedia('(orientation: landscape)');
+        const update = (): void => setLandscape(query.matches);
+        update();
+        query.addEventListener('change', update);
+        return (): void => query.removeEventListener('change', update);
+    }, []);
+    return landscape;
 }
 
 /** The pointer handlers every fixed control shares. */
@@ -122,11 +147,16 @@ function controlHandlers(
 function RtsKeyboardSurface() {
     const [, refresh] = React.useReducer((value: number): number => value + 1, 0);
     const rootRef = React.useRef<HTMLDivElement | null>(null);
-    const [dispatcher] = React.useState((): RtsKeyboardDispatcher => new RtsKeyboardDispatcher());
+    const d = useDashboard();
+    const landscape = useLandscape();
+    const [dispatcher] = React.useState((): RtsKeyboardDispatcher => new RtsKeyboardDispatcher(d.toggleTrackpad));
     const controller = dispatcher.controller;
     const releaseAll = React.useCallback((): void => dispatcher.reset(), [dispatcher]);
 
+    React.useEffect(() => dispatcher.subscribe(refresh), [dispatcher, refresh]);
+
     React.useEffect(() => {
+        if (!landscape) return undefined;
         const root = rootRef.current;
         if (!root) return undefined;
         const consume = (event: Event): void => {
@@ -155,7 +185,7 @@ function RtsKeyboardSurface() {
             document.removeEventListener('visibilitychange', onVisibility);
             releaseAll();
         };
-    }, [releaseAll]);
+    }, [landscape, releaseAll]);
 
     const controlStyle = (control: RtsKeyboardControl): React.CSSProperties => ({
         left: `${control.x * 100}%`,
@@ -164,18 +194,24 @@ function RtsKeyboardSurface() {
         height: `${control.height}vw`,
     });
 
+    if (!landscape) return null;
+
+    const ModeIcon = d.trackpad ? Touchpad : MousePointer2;
     return (
         <div className="rts-keyboard" ref={rootRef} role="group" aria-label={t('rtsKeyboardTitle')}>
             {RTS_KEYBOARD_CONTROLS.map((control) => {
                 const handlers = controlHandlers(control, controller, refresh);
                 const style = controlStyle(control);
+                const active = controller.isControlActive(control.id);
                 if (control.kind === 'range') {
                     const view = controller.rangeView(control.id);
+                    const activeIndex = controller.rangeActiveIndex(control.id);
                     const cells: React.ReactNode[] = [];
                     for (let i = 0; i < view.visible + 1; i++) {
                         const index = (view.from + i) % view.max;
                         cells.push(
-                            <span key={`${i}-${index}`} className="rts-keyboard-range-value"
+                            <span key={`${i}-${index}`}
+                                className={`rts-keyboard-range-value${activeIndex === index ? ' is-active' : ''}`}
                                 style={{ left: `${((i - view.fraction) * 100) / view.visible}%`, width: `${100 / view.visible}%` }}>
                                 {rtsRangeLabel(control, index)}
                             </span>,
@@ -188,10 +224,21 @@ function RtsKeyboardSurface() {
                         </div>
                     );
                 }
+                if (control.kind === 'action') {
+                    return (
+                        <div key={control.id}
+                            className={`rts-keyboard-control${active ? ' is-active' : ''}`}
+                            data-rts-control={control.id} style={style} role="button"
+                            aria-label={t('rtsModeButtonTitle')} {...handlers}>
+                            <ModeIcon className="size-4" />
+                        </div>
+                    );
+                }
                 return (
-                    <div key={control.id} className="rts-keyboard-control" data-rts-control={control.id}
+                    <div key={control.id} className={`rts-keyboard-control${active ? ' is-active' : ''}`}
+                        data-rts-control={control.id}
                         style={style} role="button" aria-label={control.label} {...handlers}>
-                        {control.label}
+                        {controller.controlLabel(control.id)}
                     </div>
                 );
             })}

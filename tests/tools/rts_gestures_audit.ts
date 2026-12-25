@@ -5,7 +5,7 @@
  */
 
 /**
- * RTS touch and trackpad gestures on the virtual clock: the new long-press,
+ * RTS gestures on the virtual clock: the new long-press,
  * multi-finger tap/hold/drag and double-tap-drag semantics, while the
  * ordinary toggle-off path stays the existing handler's.
  *
@@ -21,7 +21,7 @@ let failed = 0;
 /** Prints one check's line and counts a failure. */
 function check(label: string, ok: boolean, detail: unknown = ''): void {
     if (!ok) failed++;
-    console.log(`${ok ? 'PASS' : 'FAIL'}  [rts-touch] ${label}  ${String(detail)}`);
+    console.log(`${ok ? 'PASS' : 'FAIL'}  [rts-gestures] ${label}  ${String(detail)}`);
 }
 
 let now = 1000;
@@ -101,7 +101,7 @@ function makeInput(trackpad = false, rts = true): { input: Input; sent: Sent } {
     input.sendMotion = (msg) => sent.push([now, msg]);
     input.inputAttached = true;
     input.setTrackpadMode(trackpad);
-    input.setRtsTouchMode(rts);
+    input.setRtsGestureMode(rts);
     sent.length = 0;
     return { input, sent };
 }
@@ -434,6 +434,95 @@ function scrolled(sent: Sent): boolean {
     const middle = transitions(sent, 2);
     check('trackpad: double-tap with three fingers then moving drags middle',
         middle.length === 2 && middle[0][1] === 'down' && middle[1][1] === 'up', JSON.stringify(middle));
+}
+
+// --- trackpad: a multi-finger tap waits for every finger to lift ----------
+{
+    const { input, sent } = makeInput(true);
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
+    advance(50);
+    fire(input, 'touchend', [a], [b]);
+    const afterFirst = transitions(sent, 4);
+    fire(input, 'touchend', [b], []);
+    advance(250);
+    const right = transitions(sent, 4);
+    const lastLift = right.length === 2 ? right[0][0] : null;
+    check('trackpad: a two-finger tap presses right only after the last of its fingers lifts',
+        afterFirst.length === 0 && right.length === 2 && right[0][1] === 'down' &&
+        lastLift === now - 250, JSON.stringify({ afterFirst, right }));
+}
+{
+    const { input, sent } = makeInput(true);
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    const c = touch(3, 450, 400);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
+    fire(input, 'touchstart', [c], [a, b, c]);
+    advance(50);
+    fire(input, 'touchend', [a], [b, c]);
+    fire(input, 'touchend', [b], [c]);
+    const afterTwo = transitions(sent, 2);
+    fire(input, 'touchend', [c], []);
+    advance(250);
+    const middle = transitions(sent, 2);
+    check('trackpad: a three-finger tap presses middle only after the last finger lifts',
+        afterTwo.length === 0 && middle.length === 2 && middle[0][1] === 'down' && middle[1][1] === 'up',
+        JSON.stringify({ afterTwo, middle }));
+}
+{
+    const { input, sent } = makeInput(true);
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
+    advance(50);
+    fire(input, 'touchend', [a], [b]);
+    fire(input, 'touchend', [b], []);
+    advance(20);
+    const c = touch(3, 400, 300);
+    const d = touch(4, 500, 300);
+    fire(input, 'touchstart', [c], [c]);
+    fire(input, 'touchstart', [d], [c, d]);
+    const c2 = touch(3, 420, 320);
+    const d2 = touch(4, 520, 320);
+    fire(input, 'touchmove', [c2, d2], [c2, d2]);
+    fire(input, 'touchend', [c2], [d2]);
+    fire(input, 'touchend', [d2], []);
+    advance(500);
+    const right = transitions(sent, 4);
+    check('trackpad: asynchronous lifts do not break a two-finger double-tap right drag',
+        right.length === 2 && right[0][1] === 'down' && right[1][1] === 'up' &&
+        right[1][0] > right[0][0], JSON.stringify(right));
+}
+
+// --- trackpad: moving after a multi-finger tap leaves the wait ------------
+{
+    const { input, sent } = makeInput(true);
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
+    advance(50);
+    fire(input, 'touchend', [a, b], []);
+    advance(20);
+    const c = touch(3, 400, 300);
+    fire(input, 'touchstart', [c], [c]);
+    const moved = touch(3, 430, 300);
+    fire(input, 'touchmove', [moved], [moved]);
+    const rightAtMove = transitions(sent, 4);
+    fire(input, 'touchend', [moved], []);
+    advance(300);
+    const movedAfter = sent.some(([, msg]) => {
+        const p = msg.split(',');
+        return p[0] === 'm2' && Number(p[1]) > 0;
+    });
+    check('trackpad: moving a single finger after a right tap releases right at the tap threshold and still moves',
+        rightAtMove.length === 2 && rightAtMove[1][1] === 'up' && movedAfter,
+        JSON.stringify({ rightAtMove, movedAfter }));
 }
 
 // --- toggle off: the old long press still right-clicks --------------------

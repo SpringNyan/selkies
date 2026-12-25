@@ -28,8 +28,8 @@ export const TRACKPAD_SPEED_KEY = 'trackpad_speed';
 /** The storage key, under the dashboards' prefix, of one-finger scrolling (`Input.setTouchScrollMode`; the cores keep it). */
 export const TOUCH_SCROLL_KEY = 'touch_scroll';
 
-/** The storage key, under the dashboards' prefix, of RTS touch/trackpad gestures (`Input.setRtsTouchMode`; the cores keep it). */
-export const RTS_TOUCH_KEY = 'rts_touch';
+/** The storage key, under the dashboards' prefix, of RTS gestures (`Input.setRtsGestureMode`; the cores keep it). */
+export const RTS_GESTURES_KEY = 'rts_gestures';
 
 /** The storage key, under the dashboards' prefix, of the fixed RTS keyboard overlay (the dashboard keeps it). */
 export const RTS_KEYBOARD_KEY = 'rts_keyboard';

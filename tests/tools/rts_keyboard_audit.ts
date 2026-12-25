@@ -57,16 +57,20 @@ function advance(ms: number): void {
 type Event = { at: number } & (
     | { kind: 'key'; descriptor: RtsKeyDescriptor; down: boolean }
     | { kind: 'button'; button: number; down: boolean }
+    | { kind: 'mode' }
 );
 
 /** A fresh controller and what it emitted. */
-function makeController(): { controller: RtsKeyboardController; events: Event[] } {
+function makeController(): { controller: RtsKeyboardController; events: Event[]; changes: number[] } {
     const events: Event[] = [];
+    const changes: number[] = [];
     const controller = new RtsKeyboardController({
         key: (descriptor, down) => { events.push({ at: now, kind: 'key', descriptor, down }); },
         pointerButton: (button, down) => { events.push({ at: now, kind: 'button', button, down }); },
+        toggleInputMode: () => { events.push({ at: now, kind: 'mode' }); },
+        changed: () => { changes.push(now); },
     });
-    return { controller, events };
+    return { controller, events, changes };
 }
 
 // --- fixed layout ---------------------------------------------------------
@@ -75,12 +79,16 @@ function makeController(): { controller: RtsKeyboardController; events: Event[] 
     const digits = RTS_KEYBOARD_CONTROLS.find((control) => control.id === 'digits');
     const letters = RTS_KEYBOARD_CONTROLS.find((control) => control.id === 'letters');
     const rightMouse = RTS_KEYBOARD_CONTROLS.find((control) => control.id === 'mouse-right');
-    check('layout: has the fixed Winlator controls, both selectors and the right mouse key',
-        RTS_KEYBOARD_CONTROLS.length === 16 && ids.has('esc') && ids.has('del') && ids.has('tab') &&
+    const middleMouse = RTS_KEYBOARD_CONTROLS.find((control) => control.id === 'mouse-middle');
+    const modeToggle = RTS_KEYBOARD_CONTROLS.find((control) => control.id === 'mode-toggle');
+    check('layout: has the fixed Winlator controls, the new middle/mode row, both selectors and the mouse keys',
+        RTS_KEYBOARD_CONTROLS.length === 18 && ids.has('esc') && ids.has('del') && ids.has('tab') &&
         ids.has('up') && ids.has('left') && ids.has('right') && ids.has('shift') && ids.has('down') &&
         ids.has('ctrl') && ids.has('alt') && ids.has('mouse-right') && ids.has('backspace') &&
-        ids.has('space') && ids.has('enter') && digits?.kind === 'range' && letters?.kind === 'range' &&
-        rightMouse?.kind === 'pointer' && rightMouse.button === 2,
+        ids.has('space') && ids.has('enter') && ids.has('mouse-middle') && ids.has('mode-toggle') &&
+        digits?.kind === 'range' && letters?.kind === 'range' &&
+        rightMouse?.kind === 'pointer' && rightMouse.button === 2 &&
+        middleMouse?.kind === 'pointer' && middleMouse.button === 1 && modeToggle?.kind === 'action',
         `${RTS_KEYBOARD_CONTROLS.length} controls`);
     check('layout: the digits selector starts at 1 and the letters selector at A',
         digits?.kind === 'range' && rtsRangeLabel(digits, 0) === '1' && rtsRangeLabel(digits, 9) === '0' &&
@@ -111,6 +119,65 @@ function makeController(): { controller: RtsKeyboardController; events: Event[] 
     check('mouse: the right-button key presses and releases the pointer button',
         events.length === 2 && events[0].kind === 'button' && events[0].button === 2 && events[0].down &&
         events[1].kind === 'button' && events[1].button === 2 && !events[1].down, JSON.stringify(events));
+}
+{
+    const { controller, events } = makeController();
+    controller.pointerDown(1, 'mouse-middle', 10, 50);
+    controller.pointerUp(1);
+    check('mouse: the new middle-button key presses and releases pointer button 1',
+        events.length === 2 && events[0].kind === 'button' && events[0].button === 1 && events[0].down &&
+        events[1].kind === 'button' && events[1].button === 1 && !events[1].down, JSON.stringify(events));
+}
+
+// --- mode button: tap switches touch/trackpad, 750 ms switches arrows/WASD -
+{
+    const { controller, events, changes } = makeController();
+    controller.pointerDown(1, 'mode-toggle', 10, 50);
+    advance(100);
+    controller.pointerUp(1);
+    check('mode: a tap toggles touch/trackpad once and changes no keys',
+        events.length === 1 && events[0].kind === 'mode' && !controller.isWasdMode() && changes.length === 0,
+        JSON.stringify({ events, wasd: controller.isWasdMode() }));
+}
+{
+    const { controller, events, changes } = makeController();
+    controller.pointerDown(1, 'mode-toggle', 10, 50);
+    advance(749);
+    const before = controller.isWasdMode();
+    advance(1);
+    const toggled = controller.isWasdMode();
+    const modeEvents = events.filter((event) => event.kind === 'mode').length;
+    const labels = ['up', 'left', 'right', 'down'].map((id) => controller.controlLabel(id));
+    controller.pointerUp(1);
+    check('mode: reaching 750 ms switches arrows to WASD immediately, with no settle delay or mode toggle',
+        before === false && toggled === true && changes.length === 1 && modeEvents === 0 &&
+        labels.join('') === 'WADS', JSON.stringify({ labels, changes, modeEvents }));
+    controller.pointerDown(2, 'up', 10, 50);
+    controller.pointerUp(2);
+    const key = events.find((event) => event.kind === 'key' && event.down);
+    controller.reset();
+    check('mode: WASD keys send their letter descriptors and reset keeps the in-memory mode',
+        key?.kind === 'key' && key.descriptor.code === 'KeyW' && key.descriptor.key === 'w' &&
+        controller.isWasdMode(), JSON.stringify(key));
+    const fresh = makeController().controller;
+    check('mode: WASD mode is not persisted in a new controller',
+        !fresh.isWasdMode() && fresh.controlLabel('up') === '↑', fresh.controlLabel('up'));
+}
+
+// --- active state drives per-control and per-cell highlighting ------------
+{
+    const { controller } = makeController();
+    controller.pointerDown(1, 'esc', 10, 50);
+    const keyActive = controller.isControlActive('esc');
+    controller.pointerUp(1);
+    const keyInactive = controller.isControlActive('esc');
+    controller.pointerDown(2, 'digits', 110, 600);
+    const rangeActive = controller.rangeActiveIndex('digits');
+    const rangeOwned = controller.isControlActive('digits');
+    controller.pointerUp(2);
+    check('active: a key highlights itself while held and a selector highlights only its pressed cell',
+        keyActive && !keyInactive && rangeOwned && rangeActive === 1 && controller.rangeActiveIndex('digits') === null,
+        JSON.stringify({ keyActive, keyInactive, rangeActive, rangeOwned }));
 }
 
 // --- selector tap, hold and scroll ---------------------------------------

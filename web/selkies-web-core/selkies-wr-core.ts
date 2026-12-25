@@ -69,7 +69,7 @@
  * `gamepadControl`, `clipboardUpdateFromUI`, `clipboardImageUpdate`,
  * `clipboardCopySecret`, `audioDeviceSelected`, `requestFullscreen`, `setSynth`,
  * `showVirtualKeyboard`, `setAntiAliasing`, `setUseBrowserCursors`, `setRawPointerMotion`,
-	 * `setMacCmdAsCtrl`, `setMacCtrlClickAsRightClick`, `setKeyboardKeysOnly`, `setMacOptionAsAlt`, `setTrackpadSpeed`, `setTouchScroll`, `setRtsTouchMode`, `setRtsPointerButton`, `setGamepadRumble`, `touchinput:trackpad`, `touchinput:touch`, `statsOpen`,
+	 * `setMacCmdAsCtrl`, `setMacCtrlClickAsRightClick`, `setKeyboardKeysOnly`, `setMacOptionAsAlt`, `setTrackpadSpeed`, `setTouchScroll`, `setRtsGestureMode`, `setRtsPointerButton`, `setGamepadRumble`, `touchinput:trackpad`, `touchinput:touch`, `statsOpen`,
  * `setColorScheme` (lib/color-scheme.ts, which takes it itself), `pagePing`, answered with
  * `pagePong` (lib/page-ping.ts), plus the `requestFileUpload` DOM
  * event. Window messages posted: `sidebarButtonStatusUpdate`,
@@ -102,7 +102,7 @@ import { urlFragmentKeyword } from './lib/page-url.ts';
 import { titleFromSettings } from './lib/page-title.ts';
 import { storageKeyForServerKey, resolveSpec, HIDPI_SPEC, clipboardDirectionOpen } from './lib/conditional-settings.ts';
 import { createInputToggles } from './lib/input-toggles.ts';
-import { RTS_TOUCH_KEY, TOUCH_SCROLL_KEY } from './lib/touch-controls.ts';
+import { RTS_GESTURES_KEY, TOUCH_SCROLL_KEY } from './lib/touch-controls.ts';
 import { getRoutePrefix, getStorageAppName, canDecodeFullColor, canDecodeTenBit, tenBitFormat, canReceiveEncoder, isCaptureRefusal, isSkiaWebKit, displayLabel, entryPageTag, serverAnswers, rememberCcStart, forgetCcStart } from './lib/util.ts';
 import { keyboardAssist, showVirtualKeyboard } from './lib/virtual-keyboard.ts';
 import { codecOfEncoder, codecCarriesFullColor, codecCarriesTenBit } from './lib/wire-codecs.ts';
@@ -869,8 +869,8 @@ export default function webrtc(): {initialize: () => void, cleanup: () => void} 
 
 	/** Whether a one-finger drag in direct touch scrolls: the dashboards' toggle, persisted here. */
 	let touchScroll = false;
-	/** Whether RTS touch and trackpad gesture semantics are on: the dashboards' toggle, persisted here. */
-	let rtsTouch = false;
+	/** Whether RTS gesture semantics are on: the dashboards' toggle, persisted here. */
+	let rtsGestures = false;
 	/** Whether pads play a game's rumble: the dashboards' toggle, persisted here. */
 	let gamepadRumble = true;
 	/** Applies the rumble toggle to the input handler. */
@@ -2405,13 +2405,13 @@ export default function webrtc(): {initialize: () => void, cleanup: () => void} 
 					input?.setTouchScrollMode(touchScroll);
 				}
 				break;
-			case 'setRtsTouchMode':
+			case 'setRtsGestureMode':
 				if (typeof message.value === 'boolean') {
-					rtsTouch = message.value;
-					setBoolParam(RTS_TOUCH_KEY, rtsTouch);
-					input?.setRtsTouchMode(rtsTouch);
+					rtsGestures = message.value;
+					setBoolParam(RTS_GESTURES_KEY, rtsGestures);
+					input?.setRtsGestureMode(rtsGestures);
 				} else {
-					console.warn("Invalid value received for setRtsTouchMode:", message.value);
+					console.warn("Invalid value received for setRtsGestureMode:", message.value);
 				}
 				break;
 			case 'setRtsPointerButton':
@@ -3249,7 +3249,7 @@ export default function webrtc(): {initialize: () => void, cleanup: () => void} 
 			trackpadSpeed = getFloatParam('trackpad_speed', 1);
 			gamepadRumble = getBoolParam('gamepad_rumble', true);
 			touchScroll = getBoolParam(TOUCH_SCROLL_KEY, false);
-			rtsTouch = getBoolParam(RTS_TOUCH_KEY, false);
+			rtsGestures = getBoolParam(RTS_GESTURES_KEY, false);
 			resizeMinShortSide = getIntParam('resize_min_short_side', 0);
 			force_aligned_resolution = getBoolParam('force_aligned_resolution', false);
 
@@ -3404,7 +3404,7 @@ export default function webrtc(): {initialize: () => void, cleanup: () => void} 
 			inputToggles.applyAll();
 			applyTrackpadSpeed();
 			input.setTouchScrollMode(touchScroll);
-			input.setRtsTouchMode(rtsTouch);
+			input.setRtsGestureMode(rtsGestures);
 			applyGamepadRumble();
 			window.postMessage({ type: 'trackpadModeUpdate', enabled: trackpadMode }, window.location.origin);
 			window.postMessage({ type: 'clientRoleUpdate', role: clientRole }, window.location.origin);

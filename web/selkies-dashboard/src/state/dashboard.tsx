@@ -24,15 +24,15 @@
  * `KeyboardEvent`s on `window`, which the core's input handler consumes like
  * real ones, under `setSynth`; a second display opens as a new window on the
  * `#display2-<direction>` fragment, placed with the Window Management API
- * where the browser offers it. The RTS touch switch is posted to the core
- * (`setRtsTouchMode`) and kept in its storage; the RTS keyboard overlay switch
+ * where the browser offers it. The RTS gesture switch is posted to the core
+ * (`setRtsGestureMode`) and kept in its storage; the RTS keyboard overlay switch
  * is this dashboard's own and kept in the page's storage.
  * @module
  */
 import * as React from "react";
 import { sessionPageURL } from "../../../selkies-web-core/lib/page-url.ts";
 import { showVirtualKeyboard as raiseVirtualKeyboard } from "../../../selkies-web-core/lib/virtual-keyboard.ts";
-import { PALETTE_CHORDS, PALETTE_KEYS, RTS_KEYBOARD_KEY, RTS_TOUCH_KEY, TOUCH_SCROLL_KEY, TRACKPAD_SPEEDS, TRACKPAD_SPEED_KEY, USER_CHORDS_KEY, chordEvents,
+import { PALETTE_CHORDS, PALETTE_KEYS, RTS_KEYBOARD_KEY, RTS_GESTURES_KEY, TOUCH_SCROLL_KEY, TRACKPAD_SPEEDS, TRACKPAD_SPEED_KEY, USER_CHORDS_KEY, chordEvents,
   formatChord, parseChord, readUserChords, writeUserChords, type ChordEvent } from "../../../selkies-web-core/lib/touch-controls.ts";
 import { computeRenderableSettings, getLastServerSettings, getPrefixedKey, getPrintJobs, hardwareKeyboard,
   isMobileClient, isSecondaryDisplay, isViewerUrlMode, onCoreMessage, serverSettingsOf, storedBool, type Renderable, type ServerSettings } from "@/utils";
@@ -122,9 +122,9 @@ export interface DashboardState {
   /** A one-finger drag in direct touch scrolls rather than drags. */
   touchScroll: boolean;
   toggleTouchScroll: () => void;
-  /** RTS touch and trackpad gesture semantics. */
-  rtsTouch: boolean;
-  toggleRtsTouch: () => void;
+  /** RTS gesture semantics. */
+  rtsGestures: boolean;
+  toggleRtsGesture: () => void;
   /** The fixed, non-editable Winlator RTS keyboard overlay. */
   rtsKeyboard: boolean;
   toggleRtsKeyboard: () => void;
@@ -227,7 +227,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return TRACKPAD_SPEEDS.includes(stored) ? stored : 1;
   });
   const [touchScroll, setTouchScroll] = React.useState(() => storedBool(TOUCH_SCROLL_KEY, false));
-  const [rtsTouch, setRtsTouch] = React.useState(() => storedBool(RTS_TOUCH_KEY, false));
+  const [rtsGestures, setRtsGestures] = React.useState(() => storedBool(RTS_GESTURES_KEY, false));
   const [rtsKeyboard, setRtsKeyboard] = React.useState(() => storedBool(RTS_KEYBOARD_KEY, false));
   const [keyboardButton, setKeyboardButton] = React.useState(true);
   // Turned on by the user, which outranks a hardware keyboard's verdict.
@@ -390,9 +390,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   /** RTS gestures are client-only; the core persists and applies them. */
-  const toggleRtsTouch = React.useCallback(() => {
-    setRtsTouch((active) => {
-      post({ type: "setRtsTouchMode", value: !active });
+  const toggleRtsGesture = React.useCallback(() => {
+    setRtsGestures((active) => {
+      post({ type: "setRtsGestureMode", value: !active });
       return !active;
     });
   }, []);
@@ -576,8 +576,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     setTrackpadSpeed,
     touchScroll,
     toggleTouchScroll,
-    rtsTouch,
-    toggleRtsTouch,
+    rtsGestures,
+    toggleRtsGesture,
     rtsKeyboard,
     toggleRtsKeyboard,
     keyboardButton: keyboardButtonShown,

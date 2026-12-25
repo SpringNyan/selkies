@@ -53,7 +53,7 @@
  * and quantized with a carried remainder. Gaming mode is document fullscreen
  * plus pointer and keyboard lock. Touch is direct (tap, drag, long-press right
  * click, two-finger scroll and pinch) or a trackpad emulation. With
- * `setRtsTouchMode` the RTS gesture layer (`lib/rts-touch.ts`) turns long
+ * `setRtsGestureMode` the RTS gesture layer (`lib/rts-gestures.ts`) turns long
  * presses and two- and three-finger gestures into held buttons and drags.
  * Wheel events are
  * classified as discrete wheel or trackpad and accumulated in fractional
@@ -86,7 +86,8 @@
 import { GamepadManager } from './gamepad.ts';
 import { Queue, isMacDesktop } from './util.ts';
 import { elementByTag, isElement, isRecord, isTag, nodeOr } from './narrow.ts';
-import { RtsTouchController } from './rts-touch.ts';
+import { RtsGestureController } from './rts-gestures.ts';
+import { LONG_PRESS_MS } from './touch-timing.ts';
 
 /** One relative move sent past the last pointer echo: its sequence number and its deltas. */
 type EchoDelta = [seq: number, dx: number, dy: number];
@@ -334,12 +335,6 @@ const TRACKPAD_TAP_HOLD_MS = 180;
  * the last one rolls as it leaves.
  */
 const TRACKPAD_HANDOFF_MS = 200;
-
-/**
- * How long a finger rests without moving before it is a long press, in
- * milliseconds: a right click in either touch mode.
- */
-const LONG_PRESS_MS = 750;
 
 /** How far a long press may drift and still right-click, squared, in CSS pixels. */
 const LONG_PRESS_MAX_MOVEMENT_SQ = 15 * 15;
@@ -2020,9 +2015,9 @@ export class Input {
     _TAP_THRESHOLD_DISTANCE_SQ!: number;
     _TAP_MAX_DURATION!: number;
     _touchScrollMode!: boolean;
-    /** Whether RTS touch and trackpad gesture semantics are on (`setRtsTouchMode`). */
-    _rtsTouchMode!: boolean;
-    _rtsTouch!: RtsTouchController;
+    /** Whether RTS gesture semantics are on (`setRtsGestureMode`). */
+    _rtsGestureMode!: boolean;
+    _rtsGesture!: RtsGestureController;
     _trackpadMode!: boolean;
     _trackpadTouches!: Map<number, TrackpadTouch>;
     _trackpadGestureMode!: string | null;
@@ -2260,9 +2255,9 @@ export class Input {
         this._TAP_MAX_DURATION = 250;
         /** Whether a one-finger drag in direct touch scrolls rather than drags (`setTouchScrollMode`). */
         this._touchScrollMode = false;
-        this._rtsTouchMode = false;
+        this._rtsGestureMode = false;
         this._trackpadMode = false;
-        this._rtsTouch = new RtsTouchController({
+        this._rtsGesture = new RtsGestureController({
             isTouchScrollMode: () => this._touchScrollMode,
             point: (clientX, clientY) => this._calculateTouchCoordinates({ clientX, clientY }),
             sendPointerState: () => this._sendRtsPointerState(),
@@ -2961,7 +2956,7 @@ export class Input {
      * release among them, and releases the buttons they or a press held.
      */
     _resetPointerState(): void {
-        if (this._rtsTouch) this._rtsTouch.reset();
+        if (this._rtsGesture) this._rtsGesture.reset();
         if (this._activeTouches) this._activeTouches.clear();
         this._activeTouchIdentifier = null;
         this._isTwoFingerGesture = false;
@@ -5173,14 +5168,14 @@ export class Input {
     }
 
     /**
-     * Switches RTS touch and trackpad semantics on or off, clearing every
+     * Switches RTS gesture semantics on or off, clearing every
      * gesture in flight and releasing the buttons it held.
      * @param enabled
      */
-    setRtsTouchMode(enabled: boolean): void {
+    setRtsGestureMode(enabled: boolean): void {
         const newMode = !!enabled;
-        if (this._rtsTouchMode === newMode) return;
-        this._rtsTouchMode = newMode;
+        if (this._rtsGestureMode === newMode) return;
+        this._rtsGestureMode = newMode;
         this._resetPointerState();
     }
 
@@ -5506,8 +5501,8 @@ export class Input {
      */
     _handleTouchEvent(event: TouchEvent): void {
         if (this._trackpadMode) {
-            if (this._rtsTouchMode) {
-                this._rtsTouch.handleTrackpadEvent(event);
+            if (this._rtsGestureMode) {
+                this._rtsGesture.handleTrackpadEvent(event);
                 return;
             }
             this._handleTrackpadEvent(event);
@@ -5519,8 +5514,8 @@ export class Input {
             return;
         }
         if (!this._guac_markEvent(event)) return;
-        if (this._rtsTouchMode) {
-            this._rtsTouch.handleTouchEvent(event);
+        if (this._rtsGestureMode) {
+            this._rtsGesture.handleTouchEvent(event);
             return;
         }
         const type = event.type;
@@ -7058,7 +7053,7 @@ export class Input {
         this.cursorDiv.style.display = 'none';
         this.send("kr");
         this.resetKeyboard();
-        if (this._rtsTouch) this._rtsTouch.reset();
+        if (this._rtsGesture) this._rtsGesture.reset();
         this._activeTouches.clear();
         this._activeTouchIdentifier = null;
         this._isTwoFingerGesture = false;

@@ -55,8 +55,8 @@ export interface Actions {
   trackpad: Action | null;
   /** One-finger scrolling on a touch client, offered while trackpad mode is off. */
   touchScroll: Action | null;
-  /** RTS touch and trackpad gesture semantics on a touch client. */
-  rtsTouch: Action | null;
+  /** RTS gesture semantics on a touch client. */
+  rtsGestures: Action | null;
   /** The fixed RTS keyboard overlay on a touch client. */
   rtsKeyboard: Action | null;
   /** The floating button that pops the system's on-screen keyboard, on a touch client. */
@@ -92,9 +92,9 @@ export function useActions(): Actions {
       className: "touch-scroll-button", label: t("touchScrollTitle"), title: t("touchScrollTitle"),
       icon: Hand, active: d.touchScroll, run: d.toggleTouchScroll,
     } : null,
-    rtsTouch: touch ? {
-      className: "rts-touch-button", label: t("rtsTouchTitle"), title: t("rtsTouchTitle"),
-      icon: MousePointer2, active: d.rtsTouch, run: d.toggleRtsTouch,
+    rtsGestures: touch ? {
+      className: "rts-gestures-button", label: t("rtsGesturesTitle"), title: t("rtsGesturesTitle"),
+      icon: MousePointer2, active: d.rtsGestures, run: d.toggleRtsGesture,
     } : null,
     rtsKeyboard: touch ? {
       className: "rts-keyboard-button", label: t("rtsKeyboardTitle"), title: t("rtsKeyboardTitle"),

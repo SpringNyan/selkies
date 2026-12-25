@@ -16,6 +16,8 @@
  * a key, while scrolling sends nothing.
  */
 
+import { LONG_PRESS_MS } from './touch-timing.ts';
+
 /** One key event the controller asks the dashboard to dispatch. */
 export interface RtsKeyDescriptor {
     key: string;
@@ -55,8 +57,14 @@ export interface RtsKeyboardRangeControl extends RtsKeyboardControlBase {
     visible: number;
 }
 
+/** A fixed one-shot action button. */
+export interface RtsKeyboardActionControl extends RtsKeyboardControlBase {
+    kind: 'action';
+    action: 'mode-toggle';
+}
+
 /** One fixed control of the RTS layout. */
-export type RtsKeyboardControl = RtsKeyboardKeyControl | RtsKeyboardPointerControl | RtsKeyboardRangeControl;
+export type RtsKeyboardControl = RtsKeyboardKeyControl | RtsKeyboardPointerControl | RtsKeyboardRangeControl | RtsKeyboardActionControl;
 
 /** A selector's current display window. */
 export interface RtsRangeView {
@@ -74,6 +82,8 @@ export interface RtsRangeView {
 export interface RtsKeyboardHost {
     key(descriptor: RtsKeyDescriptor, down: boolean): void;
     pointerButton(button: number, down: boolean): void;
+    toggleInputMode(): void;
+    changed(): void;
 }
 
 /** The timings Winlator's RTS selectors use. */
@@ -81,6 +91,7 @@ export interface RtsKeyboardTimings {
     tapMaxMs: number;
     scrollSlopPx: number;
     tapReleaseMs: number;
+    longPressMs: number;
 }
 
 /** Winlator's selector timings: tap under 200 ms, scroll after 10 px, release 30 ms after a tap. */
@@ -88,6 +99,7 @@ export const RTS_KEYBOARD_TIMINGS: RtsKeyboardTimings = {
     tapMaxMs: 200,
     scrollSlopPx: 10,
     tapReleaseMs: 30,
+    longPressMs: LONG_PRESS_MS,
 };
 
 /** The fixed Winlator RTS layout (v11 controls-1.icp). */
@@ -112,6 +124,10 @@ export const RTS_KEYBOARD_CONTROLS: readonly RtsKeyboardControl[] = [
         descriptor: { key: 'Control', code: 'ControlLeft', modifier: 'Control' } },
     { id: 'alt', kind: 'key', label: 'Alt', x: 0.12745098769664764, y: 0.8888888955116272, width: 5, height: 5,
         descriptor: { key: 'Alt', code: 'AltLeft', modifier: 'Alt' } },
+    { id: 'mouse-middle', kind: 'pointer', label: 'MMB', button: 1, x: 0.8721405267715454, y: 0.6222222447395325,
+        width: 5, height: 5 },
+    { id: 'mode-toggle', kind: 'action', action: 'mode-toggle', label: 'Mode', x: 0.9309640526771545,
+        y: 0.6222222447395325, width: 5, height: 5 },
     { id: 'mouse-right', kind: 'pointer', label: 'RMB', button: 2, x: 0.8721405267715454, y: 0.7555555701255798,
         width: 5, height: 5 },
     { id: 'backspace', kind: 'key', label: 'Bksp', x: 0.9309640526771545, y: 0.7555555701255798, width: 5, height: 5,
@@ -162,6 +178,14 @@ function rangeDescriptor(control: RtsKeyboardRangeControl, index: number): RtsKe
     return { key: letter.toLowerCase(), code: `Key${letter}`, shiftedKey: letter };
 }
 
+/** The WASD replacement for each of the four direction keys. */
+const WASD_DIRECTIONS: Record<string, { label: string; descriptor: RtsKeyDescriptor }> = {
+    up: { label: 'W', descriptor: { key: 'w', code: 'KeyW', shiftedKey: 'W' } },
+    left: { label: 'A', descriptor: { key: 'a', code: 'KeyA', shiftedKey: 'A' } },
+    right: { label: 'D', descriptor: { key: 'd', code: 'KeyD', shiftedKey: 'D' } },
+    down: { label: 'S', descriptor: { key: 's', code: 'KeyS', shiftedKey: 'S' } },
+};
+
 /** One pointer's ownership of a fixed key or pointer button. */
 interface KeyPointer {
     kind: 'key';
@@ -182,6 +206,7 @@ interface RangePointer {
     controlId: string;
     control: RtsKeyboardRangeControl;
     lastX: number;
+    width: number;
     startTime: number;
     descriptor: RtsKeyDescriptor;
     scrolling: boolean;
@@ -189,8 +214,16 @@ interface RangePointer {
     timer: ReturnType<typeof setTimeout> | null;
 }
 
+/** One pointer's ownership of a one-shot action button. */
+interface ActionPointer {
+    kind: 'action';
+    controlId: string;
+    longFired: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+}
+
 /** A pointer's current ownership. */
-type KeyboardPointer = KeyPointer | PointerControlPointer | RangePointer;
+type KeyboardPointer = KeyPointer | PointerControlPointer | RangePointer | ActionPointer;
 
 /** A selector's persistent scroll offset and pending tap release. */
 interface RangeState {
@@ -210,6 +243,7 @@ export class RtsKeyboardController {
     private readonly owners = new Map<string, number>();
     private readonly pointers = new Map<number, KeyboardPointer>();
     private readonly ranges = new Map<string, RangeState>();
+    private wasd = false;
 
     /**
      * @param host Receives the key and pointer-button events.
@@ -219,6 +253,52 @@ export class RtsKeyboardController {
         this.host = host;
         this.timings = timings;
         for (const control of RTS_KEYBOARD_CONTROLS) this.controls.set(control.id, control);
+    }
+
+    /** Whether the four direction keys currently send W/A/S/D instead of arrows. */
+    isWasdMode(): boolean {
+        return this.wasd;
+    }
+
+    /**
+     * The visible label of a fixed control, including the current WASD
+     * replacement for the four direction keys.
+     * @param controlId
+     * @returns
+     */
+    controlLabel(controlId: string): string {
+        const control = this.controls.get(controlId);
+        if (!control) return '';
+        const direction = this.wasd ? WASD_DIRECTIONS[controlId] : undefined;
+        return direction ? direction.label : control.label;
+    }
+
+    /**
+     * Whether a fixed control currently owns a pointer.
+     * @param controlId
+     * @returns
+     */
+    isControlActive(controlId: string): boolean {
+        return this.owners.has(controlId);
+    }
+
+    /**
+     * The value index under a selector's pointer, or null when no pointer owns
+     * it. The dashboard highlights only this cell.
+     * @param controlId
+     * @returns
+     */
+    rangeActiveIndex(controlId: string): number | null {
+        const owner = this.owners.get(controlId);
+        if (owner === undefined) return null;
+        const pointer = this.pointers.get(owner);
+        if (!pointer || pointer.kind !== 'range' || !(pointer.width > 0)) return null;
+        const state = this.rangeState(controlId);
+        const max = rangeMax(pointer.control);
+        const itemSize = pointer.width / pointer.control.visible;
+        let index = Math.floor(pointer.lastX / itemSize - state.offsetSlots) % max;
+        if (index < 0) index += max;
+        return index;
     }
 
     /**
@@ -234,15 +314,29 @@ export class RtsKeyboardController {
         const control = this.controls.get(controlId);
         if (!control || this.owners.has(controlId) || this.pointers.has(pointerId)) return false;
         if (control.kind === 'key') {
+            const descriptor = this.descriptorFor(control);
             this.owners.set(controlId, pointerId);
-            this.pointers.set(pointerId, { kind: 'key', controlId, descriptor: control.descriptor });
-            this.host.key(control.descriptor, true);
+            this.pointers.set(pointerId, { kind: 'key', controlId, descriptor });
+            this.host.key(descriptor, true);
             return true;
         }
         if (control.kind === 'pointer') {
             this.owners.set(controlId, pointerId);
             this.pointers.set(pointerId, { kind: 'pointer', controlId, button: control.button });
             this.host.pointerButton(control.button, true);
+            return true;
+        }
+        if (control.kind === 'action') {
+            this.owners.set(controlId, pointerId);
+            const pointer: ActionPointer = { kind: 'action', controlId, longFired: false, timer: null };
+            pointer.timer = setTimeout((): void => {
+                if (this.pointers.get(pointerId) !== pointer) return;
+                pointer.timer = null;
+                pointer.longFired = true;
+                this.wasd = !this.wasd;
+                this.host.changed();
+            }, this.timings.longPressMs);
+            this.pointers.set(pointerId, pointer);
             return true;
         }
         if (!(width > 0)) return false;
@@ -255,7 +349,7 @@ export class RtsKeyboardController {
         if (index < 0) index += max;
         const descriptor = rangeDescriptor(control, index);
         const pointer: RangePointer = {
-            kind: 'range', controlId, control, lastX: x, startTime: performance.now(),
+            kind: 'range', controlId, control, lastX: x, width, startTime: performance.now(),
             descriptor, scrolling: false, held: false, timer: null,
         };
         pointer.timer = setTimeout((): void => {
@@ -280,6 +374,7 @@ export class RtsKeyboardController {
         if (!pointer || pointer.kind !== 'range' || !(width > 0)) return;
         const delta = x - pointer.lastX;
         pointer.lastX = x;
+        pointer.width = width;
         if (!pointer.scrolling && Math.abs(delta) >= this.timings.scrollSlopPx) {
             pointer.scrolling = true;
             if (pointer.timer !== null) {
@@ -312,6 +407,14 @@ export class RtsKeyboardController {
         }
         if (pointer.kind === 'pointer') {
             this.host.pointerButton(pointer.button, false);
+            return;
+        }
+        if (pointer.kind === 'action') {
+            if (pointer.timer !== null) {
+                clearTimeout(pointer.timer);
+                pointer.timer = null;
+            }
+            if (!cancel && !pointer.longFired) this.host.toggleInputMode();
             return;
         }
         if (pointer.timer !== null) {
@@ -366,6 +469,8 @@ export class RtsKeyboardController {
                 this.host.key(pointer.descriptor, false);
             } else if (pointer.kind === 'pointer') {
                 this.host.pointerButton(pointer.button, false);
+            } else if (pointer.kind === 'action') {
+                if (pointer.timer !== null) clearTimeout(pointer.timer);
             } else {
                 if (pointer.timer !== null) clearTimeout(pointer.timer);
                 if (pointer.held) this.host.key(pointer.descriptor, false);
@@ -379,6 +484,14 @@ export class RtsKeyboardController {
             this.host.key(state.tapRelease.descriptor, false);
             state.tapRelease = null;
         }
+    }
+
+    private descriptorFor(control: RtsKeyboardKeyControl): RtsKeyDescriptor {
+        if (this.wasd) {
+            const direction = WASD_DIRECTIONS[control.id];
+            if (direction) return direction.descriptor;
+        }
+        return control.descriptor;
     }
 
     private rangeState(controlId: string): RangeState {

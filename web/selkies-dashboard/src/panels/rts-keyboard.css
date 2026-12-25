@@ -25,13 +25,13 @@
   justify-content: center;
   overflow: hidden;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--foreground) 32%, transparent);
-  border-radius: 0.55rem;
-  background: color-mix(in srgb, var(--background) 78%, transparent);
-  color: var(--foreground);
+  border: 0.25vw solid currentColor;
+  border-radius: 0.75vw;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.4);
   font: inherit;
   font-size: clamp(0.55rem, 1.5vw, 1rem);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1;
   pointer-events: auto;
   touch-action: none;
@@ -39,26 +39,32 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
-  backdrop-filter: blur(2px);
 }
 
-.rts-keyboard-control:active {
-  background: color-mix(in srgb, var(--primary) 55%, var(--background));
+.rts-keyboard-control.is-active {
+  border-color: rgba(2, 119, 189, 0.4);
+  background: rgba(2, 119, 189, 0.4);
 }
 
 .rts-keyboard-range {
   justify-content: flex-start;
-  border-radius: 999px;
+  border-radius: 0.75vw;
 }
 
 .rts-keyboard-range-value {
   position: absolute;
   top: 0;
   bottom: 0;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
+  border-left: 0.25vw solid rgba(255, 255, 255, 0.4);
   pointer-events: none;
+}
+
+.rts-keyboard-range-value.is-active {
+  background: rgba(2, 119, 189, 0.4);
 }
 
 .rts-keyboard ::selection {

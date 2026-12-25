@@ -5,7 +5,7 @@
  */
 
 /**
- * The RTS touch gesture layer: direct touch and trackpad mode with one-, two-
+ * The RTS gesture layer: direct touch and trackpad mode with one-, two-
  * and three-finger press, hold, tap and drag semantics. It runs only while the
  * caller enables it; the ordinary touch and trackpad handlers stay untouched.
  *
@@ -57,7 +57,7 @@ interface TrackpadTouch extends RtsTrackpadMoveTouch {
 export type RtsTwoFingerKind = 'pinch' | 'scroll' | null;
 
 /** The existing time points the gesture layer reuses. */
-export interface RtsTouchTimings {
+export interface RtsGestureTimings {
     longPressMs: number;
     longPressMaxMovementSq: number;
     longPressSettleMs: number;
@@ -72,7 +72,7 @@ export interface RtsTouchTimings {
  * only when this press newly set the bit, so releasing it never clears a
  * button another input source already held.
  */
-export interface RtsTouchHost {
+export interface RtsGestureHost {
     isTouchScrollMode(): boolean;
     point(clientX: number, clientY: number): void;
     sendPointerState(): void;
@@ -105,7 +105,7 @@ interface DirectGesture {
 }
 
 /** The phase of a trackpad RTS gesture. */
-type TrackpadPhase = 'candidate' | 'move' | 'scroll' | 'hold' | 'drag' | 'handoff' | 'await' | 'idle' | 'done';
+type TrackpadPhase = 'candidate' | 'move' | 'scroll' | 'hold' | 'drag' | 'handoff' | 'await' | 'tapPending' | 'idle' | 'done';
 
 /** One trackpad RTS gesture. */
 interface TrackpadGesture {
@@ -152,12 +152,12 @@ function average(points: Point[]): Point {
 }
 
 /**
- * The RTS touch gesture state machine. One instance belongs to one `Input`;
+ * The RTS gesture state machine. One instance belongs to one `Input`;
  * `reset` releases everything it pressed and forgets every touch in flight.
  */
-export class RtsTouchController {
-    private readonly host: RtsTouchHost;
-    private readonly timings: RtsTouchTimings;
+export class RtsGestureController {
+    private readonly host: RtsGestureHost;
+    private readonly timings: RtsGestureTimings;
 
     private readonly directTouches = new Map<number, DirectTouch>();
     private directGesture: DirectGesture | null = null;
@@ -172,7 +172,7 @@ export class RtsTouchController {
      * @param host The input primitives this layer drives.
      * @param timings The time points the ordinary handlers use.
      */
-    constructor(host: RtsTouchHost, timings: RtsTouchTimings) {
+    constructor(host: RtsGestureHost, timings: RtsGestureTimings) {
         this.host = host;
         this.timings = timings;
     }
@@ -626,6 +626,7 @@ export class RtsTouchController {
             });
         }
         const count = this.trackpadTouches.size;
+        if (this.trackpadGesture?.phase === 'tapPending') return;
         const hold = this.tapHold;
         if (hold) {
             if (count === hold.count) {
@@ -792,10 +793,48 @@ export class RtsTouchController {
                 this.host.trackpadMove(touch, touch.x, touch.y, event.timeStamp);
                 movedByPointer.push(touch.id);
             }
+        } else if (gesture.phase === 'await') {
+            if (this.trackpadTravelSq(gesture) >= this.timings.tapThresholdSq) {
+                this.leaveAwait(gesture, event, movedByPointer);
+            }
+        } else if (gesture.phase === 'tapPending') {
+            if (this.trackpadTravelSq(gesture) >= this.timings.tapThresholdSq) gesture.phase = 'done';
         }
         for (const id of touchedIds) {
-            if (!movedByPointer.includes(id)) this.refreshTrackpadLast(id, event.timeStamp);
+            if (!movedByPointer.includes(id) && gesture.phase !== 'await' && gesture.phase !== 'tapPending') {
+                this.refreshTrackpadLast(id, event.timeStamp);
+            }
         }
+    }
+
+    /**
+     * Leaves the wait for the rest of a multi-finger tap when the fingers
+     * already down move past the tap threshold: the held tap button is
+     * released and the same contacts continue as the ordinary gesture.
+     */
+    private leaveAwait(gesture: TrackpadGesture, event: TouchEvent, movedByPointer: number[]): void {
+        this.cancelTapHold();
+        const ids = Array.from(gesture.ids);
+        if (gesture.count === 1) {
+            const touch = this.trackpadTouches.get(ids[0]);
+            if (!touch) return;
+            gesture.phase = 'move';
+            this.host.trackpadMove(touch, touch.x, touch.y, event.timeStamp);
+            movedByPointer.push(touch.id);
+            return;
+        }
+        if (gesture.count !== 2 || ids.length !== 2) {
+            gesture.phase = 'idle';
+            return;
+        }
+        const a = this.trackpadTouches.get(ids[0]);
+        const b = this.trackpadTouches.get(ids[1]);
+        const oa = gesture.origins.get(ids[0]);
+        const ob = gesture.origins.get(ids[1]);
+        if (!a || !b || !oa || !ob) return;
+        this.host.twoFingerStart(oa.x, oa.y, ob.x, ob.y);
+        this.host.twoFingerMove(a.x, a.y, b.x, b.y);
+        gesture.phase = 'scroll';
     }
 
     private refreshTrackpadLast(id: number, time: number): void {
@@ -836,12 +875,10 @@ export class RtsTouchController {
             return;
         }
 
-        let tapBit = 0;
         if (gesture.phase === 'candidate') {
             this.clearTrackpadHold(gesture);
             if (gesture.count === 2) this.host.clearTwoFinger();
-            if (this.trackpadTravelSq(gesture) < this.timings.tapThresholdSq) tapBit = gesture.buttonBit;
-            gesture.phase = 'done';
+            gesture.phase = this.trackpadTravelSq(gesture) < this.timings.tapThresholdSq ? 'tapPending' : 'done';
         } else if (gesture.phase === 'await') {
             this.cancelTapHold();
             gesture.phase = 'done';
@@ -865,9 +902,12 @@ export class RtsTouchController {
         const oldCount = this.trackpadTouches.size;
         for (const id of changedIds) this.trackpadTouches.delete(id);
         const remaining = this.trackpadTouches.size;
-        if (tapBit !== 0) {
-            if (remaining === 0) this.createTapHold(tapBit, oldCount);
-            else this.clickTrackpadImmediate(tapBit);
+        if (gesture.phase === 'tapPending') {
+            if (remaining === 0) {
+                this.createTapHold(gesture.buttonBit, gesture.count);
+                this.trackpadGesture = null;
+            }
+            return;
         }
         if (remaining === 0) {
             this.trackpadGesture = null;
@@ -919,6 +959,11 @@ export class RtsTouchController {
             this.tapHold = null;
             if (hold.owned) this.host.releaseButton(hold.bit);
             if (this.trackpadGesture?.phase === 'await') {
+                for (const touch of this.trackpadTouches.values()) {
+                    touch.lastX = touch.x;
+                    touch.lastY = touch.y;
+                    touch.lastT = performance.now();
+                }
                 this.cancelTrackpadGesture();
                 this.startTrackpadCandidate(performance.now());
             }

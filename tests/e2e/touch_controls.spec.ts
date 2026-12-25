@@ -145,7 +145,7 @@ async function openClient(engine: Engine, url: string, mode: string, initJs = ''
         // into this one: each block starts from none of them.
         await js(page, `(() => {
           for (const k of Object.keys(localStorage)) {
-            if (/_(trackpadMode|touch_scroll|rts_touch|rts_keyboard|trackpad_speed|user_chords)$/.test(k)) localStorage.removeItem(k);
+            if (/_(trackpadMode|touch_scroll|rts_gestures|rts_keyboard|trackpad_speed|user_chords)$/.test(k)) localStorage.removeItem(k);
           }
         })()`);
         await page.goto(`${url}/`, { waitUntil: 'load' });
@@ -659,10 +659,19 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
         const offered = await trackpadButton({ client, engine: 'chromium' }, page, 'default', '.rts-keyboard-button');
         const controls = await js(page, 'document.querySelectorAll(".rts-keyboard [data-rts-control]").length');
         const through = await js(page, '(() => { const el = document.querySelector(".rts-keyboard"); return el ? getComputedStyle(el).pointerEvents : null; })()');
-        res.check(`${tag}: the touch controls offer the RTS keyboard and it shows the fixed 16 controls`,
-            offered && controls === 16, `offered ${offered}, controls ${r(controls)}`);
+        const clear = await js(page, '(() => { const el = document.querySelector(".rts-keyboard-control"); return el ? getComputedStyle(el).backgroundColor : null; })()');
+        res.check(`${tag}: the touch controls offer the transparent fixed 18-control RTS keyboard`,
+            offered && controls === 18 && clear === 'rgba(0, 0, 0, 0)', `offered ${offered}, controls ${r(controls)}, clear ${r(clear)}`);
         res.check(`${tag}: touches outside the fixed controls still reach the stream`,
             through === 'none', through);
+        await page.setViewportSize({ width: 720, height: 1280 });
+        await sleep(300);
+        const portrait = await js(page, '!!document.querySelector(".rts-keyboard")');
+        await page.setViewportSize({ width: 1280, height: 720 });
+        await sleep(300);
+        const landscape = await js(page, '!!document.querySelector(".rts-keyboard")');
+        res.check(`${tag}: the RTS keyboard hides in portrait and returns in landscape`,
+            portrait === false && landscape === true, r({ portrait, landscape }));
 
         await js(page, `(() => {
           window.__rtsBad = { contextmenu: 0, selectstart: 0 };
@@ -711,6 +720,20 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                 typeof held === 'number' && (held & 4) !== 0 && typeof released === 'number' && (released & 4) === 0,
                 r({ held, released }));
         }
+        const middle = await point('mouse-middle');
+        if (middle === null) {
+            res.check(`${tag}: the middle mouse key is on screen`, false);
+        } else {
+            await f.down([1, middle[0], middle[1]]);
+            await sleep(100);
+            const held = await js(page, 'window.webrtcInput ? window.webrtcInput.buttonMask : -1');
+            await f.up(1);
+            await sleep(100);
+            const released = await js(page, 'window.webrtcInput ? window.webrtcInput.buttonMask : -1');
+            res.check(`${tag}: the middle mouse key holds and releases pointer button 1`,
+                typeof held === 'number' && (held & 2) !== 0 && typeof released === 'number' && (released & 2) === 0,
+                r({ held, released }));
+        }
 
         const digit = await point('digits', 10);
         if (digit === null) {
@@ -719,20 +742,43 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
             await f.down([1, digit[0], digit[1]]);
             await sleep(300);
             const held = await js(page, '!!(window.webrtcInput && window.webrtcInput._keyDownList && window.webrtcInput._keyDownList.Digit1)');
+            const activeCells = await js(page, 'document.querySelectorAll(".rts-keyboard-range-value.is-active").length');
             await f.up(1);
             await sleep(100);
             const released = await js(page, '!!(window.webrtcInput && window.webrtcInput._keyDownList && window.webrtcInput._keyDownList.Digit1)');
-            res.check(`${tag}: holding the digits selector sends and releases the value under the finger`,
-                held === true && released === false, r({ held, released }));
+            res.check(`${tag}: holding the digits selector sends and releases the value under the finger, highlighting only its cell`,
+                held === true && released === false && activeCells === 1, r({ held, released, activeCells }));
         }
 
-        const rtsSwitch = await trackpadButton({ client, engine: 'chromium' }, page, 'default', '.rts-touch-button');
-        const on = await js(page, 'window.webrtcInput ? window.webrtcInput._rtsTouchMode : null');
+        const mode = await point('mode-toggle');
+        if (mode === null) {
+            res.check(`${tag}: the mode switch is on screen`, false);
+        } else {
+            const before = await js(page, 'window.webrtcInput ? window.webrtcInput._trackpadMode : null');
+            await f.down([1, mode[0], mode[1]]);
+            await sleep(80);
+            await f.up(1);
+            await sleep(700);
+            const after = await js(page, 'window.webrtcInput ? window.webrtcInput._trackpadMode : null');
+            res.check(`${tag}: tapping the mode switch toggles touch and trackpad`,
+                typeof before === 'boolean' && after === !before, r({ before, after }));
+            await f.down([1, mode[0], mode[1]]);
+            await sleep(800);
+            const wasd = await js(page, '(() => { const el = document.querySelector(\'[data-rts-control="up"]\'); return el ? el.textContent : null; })()');
+            await f.up(1);
+            await sleep(200);
+            const unchanged = await js(page, 'window.webrtcInput ? window.webrtcInput._trackpadMode : null');
+            res.check(`${tag}: holding the mode switch 750 ms switches arrows to WASD without toggling the mode`,
+                wasd === 'W' && unchanged === after, r({ wasd, unchanged }));
+        }
+
+        const rtsSwitch = await trackpadButton({ client, engine: 'chromium' }, page, 'default', '.rts-gestures-button');
+        const on = await js(page, 'window.webrtcInput ? window.webrtcInput._rtsGestureMode : null');
         res.check(`${tag}: the RTS gesture switch reaches the input handler`,
             rtsSwitch && on === true, `offered ${rtsSwitch}, on ${r(on)}`);
         await page.reload({ waitUntil: 'load' });
         await waitVideo(page, 'websockets');
-        const kept = await js(page, 'window.webrtcInput ? window.webrtcInput._rtsTouchMode : null');
+        const kept = await js(page, 'window.webrtcInput ? window.webrtcInput._rtsGestureMode : null');
         const overlay = await js(page, '!!document.querySelector(".rts-keyboard")');
         res.check(`${tag}: both RTS switches survive a reload`, kept === true && overlay === true,
             r({ kept, overlay }));
