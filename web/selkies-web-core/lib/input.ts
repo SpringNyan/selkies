@@ -83,6 +83,7 @@
 import { GamepadManager } from './gamepad.ts';
 import { Queue, isMacDesktop } from './util.ts';
 import { elementByTag, isElement, isRecord, isTag, nodeOr } from './narrow.ts';
+import { RtsGestureController, type RtsTakeoverContact } from './rts-gestures.ts';
 
 /** One relative move sent past the last pointer echo: its sequence number and its deltas. */
 type EchoDelta = [seq: number, dx: number, dy: number];
@@ -2016,6 +2017,9 @@ export class Input {
     _TAP_THRESHOLD_DISTANCE_SQ!: number;
     _TAP_MAX_DURATION!: number;
     _touchScrollMode!: boolean;
+    _rtsGestureMode!: boolean;
+    _rtsDelegated!: boolean;
+    _rtsGesture!: RtsGestureController;
     _trackpadMode!: boolean;
     _trackpadTouches!: Map<number, TrackpadTouch>;
     _trackpadGestureMode!: string | null;
@@ -2253,7 +2257,44 @@ export class Input {
         this._TAP_MAX_DURATION = 250;
         /** Whether a one-finger drag in direct touch scrolls rather than drags (`setTouchScrollMode`). */
         this._touchScrollMode = false;
+        this._rtsGestureMode = false;
+        this._rtsDelegated = false;
         this._trackpadMode = false;
+        this._rtsGesture = new RtsGestureController({
+            isTouchScrollMode: () => this._touchScrollMode,
+            point: (clientX, clientY) => this._calculateTouchCoordinates({ clientX, clientY }),
+            sendPointerState: () => this._sendRtsPointerState(),
+            pressButton: (bit) => {
+                const owned = (this.buttonMask & bit) === 0;
+                this.buttonMask |= bit;
+                this._sendRtsPointerState();
+                return owned;
+            },
+            releaseButton: (bit) => {
+                this.buttonMask &= ~bit;
+                this._sendRtsPointerState();
+            },
+            twoFingerStart: (ax, ay, bx, by) => this._twoFingerStart(ax, ay, bx, by),
+            twoFingerMove: (ax, ay, bx, by) => this._twoFingerMove(ax, ay, bx, by),
+            twoFingerKind: () => this._twoFinger?.kind ?? null,
+            clearTwoFinger: () => { this._twoFinger = null; },
+            trackpadMove: (touch, x, y, t) => this._trackpadMove(touch, x, y, t),
+            delegateTouch: (contacts, activeTouchIdentifier) =>
+                this._rtsTakeOverTouch(contacts, activeTouchIdentifier),
+            delegateTrackpad: (contacts) => this._rtsTakeOverTrackpad(contacts),
+            preventDefault: (event, stop) => {
+                if (!stop && !this.element.contains(nodeOr(event.target))) return;
+                event.preventDefault();
+                if (stop) event.stopPropagation();
+            },
+        }, {
+            longPressMs: LONG_PRESS_MS,
+            longPressMaxMovementSq: LONG_PRESS_MAX_MOVEMENT_SQ,
+            longPressSettleMs: LONG_PRESS_SETTLE_MS,
+            tapThresholdSq: this._TAP_THRESHOLD_DISTANCE_SQ,
+            twoFingerSlopPx: TWO_FINGER_SLOP_PX,
+            trackpadTapHoldMs: TRACKPAD_TAP_HOLD_MS,
+        });
         this._trackpadTouches = new Map();
         this._trackpadGestureMode = null;
         /** Pending release of the button a trackpad tap pressed; a touch landing before it fires drags. */
@@ -2918,6 +2959,8 @@ export class Input {
      * release among them, and releases the buttons they or a press held.
      */
     _resetPointerState(): void {
+        if (this._rtsGesture) this._rtsGesture.reset();
+        this._rtsDelegated = false;
         if (this._activeTouches) this._activeTouches.clear();
         this._activeTouchIdentifier = null;
         this._isTwoFingerGesture = false;
@@ -4304,6 +4347,10 @@ export class Input {
      */
     _handleTrackpadEvent(event: TouchEvent): void {
         if (this._targetHasClass(event.target, WHITELIST_CLASS)) return;
+        if (this._rtsGestureMode && !this._rtsDelegated) {
+            this._rtsGesture.handleTrackpadEvent(event);
+            return;
+        }
         event.preventDefault();
         event.stopPropagation();
 
@@ -4425,6 +4472,7 @@ export class Input {
                 this._twoFinger = null;
             }
         }
+        if (this._rtsDelegated && this._trackpadTouches.size === 0) this._finishRtsDelegation();
     }
 
     /**
@@ -5081,6 +5129,68 @@ export class Input {
         this._sendMouseState();
     }
 
+    /**
+     * Adopts the contacts an RTS two-finger scroll, pinch or single-finger
+     * scroll hands back, so the ordinary touch handler continues the gesture
+     * from the state it already holds.
+     */
+    _rtsTakeOverTouch(contacts: RtsTakeoverContact[], activeTouchIdentifier: number | null): void {
+        this._activeTouches.clear();
+        if (this._longPressTimer) {
+            clearTimeout(this._longPressTimer);
+            this._longPressTimer = null;
+        }
+        this._longPressTouchIdentifier = null;
+        for (const contact of contacts) {
+            this._activeTouches.set(contact.id, {
+                startX: contact.startX,
+                startY: contact.startY,
+                currentX: contact.x,
+                currentY: contact.y,
+                startTime: contact.startTime,
+                identifier: contact.id,
+                longPressCompleted: false,
+                shared: contacts.length > 1,
+            });
+        }
+        this._activeTouchIdentifier = activeTouchIdentifier;
+        this._isTwoFingerGesture = activeTouchIdentifier === null && contacts.length === 2;
+        this._rtsDelegated = true;
+    }
+
+    /**
+     * Adopts the contacts an RTS two-finger scroll or pinch hands back, so the
+     * ordinary trackpad handler continues from the scrolling state it uses.
+     */
+    _rtsTakeOverTrackpad(contacts: RtsTakeoverContact[]): void {
+        if (this._trackpadReleaseTimer !== null) {
+            clearTimeout(this._trackpadReleaseTimer);
+            this._trackpadReleaseTimer = null;
+        }
+        this._trackpadTouches.clear();
+        for (const contact of contacts) {
+            this._trackpadTouches.set(contact.id, {
+                id: contact.id,
+                startT: contact.startTime,
+                startX: contact.startX,
+                startY: contact.startY,
+                lastX: contact.x,
+                lastY: contact.y,
+                lastT: contact.lastT,
+                speed: null,
+                moved: contact.moved,
+            });
+        }
+        this._trackpadGestureMode = contacts.length === 2 ? 'scrolling' : null;
+        this._rtsDelegated = true;
+    }
+
+    /** Ends an ordinary-handler takeover once every contact it adopted has lifted. */
+    _finishRtsDelegation(): void {
+        this._rtsDelegated = false;
+        this._rtsGesture.reset();
+    }
+
     /** Switches trackpad emulation, clearing touch state and any held button. */
     setTrackpadMode(enabled: boolean): void {
         const newMode = !!enabled;
@@ -5120,6 +5230,14 @@ export class Input {
         const newMode = !!enabled;
         if (this._touchScrollMode === newMode) return;
         this._touchScrollMode = newMode;
+        this._resetPointerState();
+    }
+
+    /** Switches RTS touch gestures, clearing touch state and any held button. */
+    setRtsGestureMode(enabled: boolean): void {
+        const newMode = !!enabled;
+        if (this._rtsGestureMode === newMode) return;
+        this._rtsGestureMode = newMode;
         this._resetPointerState();
     }
 
@@ -5448,6 +5566,10 @@ export class Input {
             return;
         }
         if (!this._guac_markEvent(event)) return;
+        if (this._rtsGestureMode && !this._rtsDelegated) {
+            this._rtsGesture.handleTouchEvent(event);
+            return;
+        }
         const type = event.type;
         // When the finger moved, not when the handler runs: a main thread busy decoding the
         // stream runs a lift's handler late, which would time a quick tap past a tap's length
@@ -5648,6 +5770,7 @@ export class Input {
         if (preventDefault && this.element.contains(nodeOr(event.target))) {
             event.preventDefault();
         }
+        if (this._rtsDelegated && this._activeTouches.size === 0) this._finishRtsDelegation();
     }
 
     /**
@@ -6983,6 +7106,8 @@ export class Input {
         this.cursorDiv.style.display = 'none';
         this.send("kr");
         this.resetKeyboard();
+        if (this._rtsGesture) this._rtsGesture.reset();
+        this._rtsDelegated = false;
         this._activeTouches.clear();
         this._activeTouchIdentifier = null;
         this._isTwoFingerGesture = false;

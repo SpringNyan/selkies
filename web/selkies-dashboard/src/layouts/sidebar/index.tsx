@@ -186,7 +186,7 @@ export default function SidebarLayout() {
   // The touch gamepad's switch is in the gamepads section.
   const present = (list: (Action | null)[]) => list.filter((action): action is Action => action !== null);
   const modes = present([actions.fullscreen, actions.gamingMode]);
-  const touchModes = present([actions.keyboardButton, actions.trackpad, actions.touchScroll, actions.rtsKeyboard]);
+  const touchModes = present([actions.keyboardButton, actions.trackpad, actions.touchScroll, actions.rtsGestures, actions.rtsKeyboard]);
   const handleLabel = gamingTouch ? t("gamingModeTitle") : t(shown ? "topMenu.hideToolbar" : "topMenu.showToolbar");
 
   return (

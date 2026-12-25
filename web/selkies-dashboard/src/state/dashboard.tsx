@@ -30,7 +30,7 @@
 import * as React from "react";
 import { sessionPageURL } from "../../../selkies-web-core/lib/page-url.ts";
 import { showVirtualKeyboard as raiseVirtualKeyboard } from "../../../selkies-web-core/lib/virtual-keyboard.ts";
-import { PALETTE_CHORDS, PALETTE_KEYS, RTS_KEYBOARD_KEY, TOUCH_SCROLL_KEY, TRACKPAD_SPEEDS, TRACKPAD_SPEED_KEY, USER_CHORDS_KEY, chordEvents,
+import { PALETTE_CHORDS, PALETTE_KEYS, RTS_GESTURES_KEY, RTS_KEYBOARD_KEY, TOUCH_SCROLL_KEY, TRACKPAD_SPEEDS, TRACKPAD_SPEED_KEY, USER_CHORDS_KEY, chordEvents,
   formatChord, parseChord, readUserChords, writeUserChords, type ChordEvent } from "../../../selkies-web-core/lib/touch-controls.ts";
 import { computeRenderableSettings, getLastServerSettings, getPrefixedKey, getPrintJobs, hardwareKeyboard,
   isMobileClient, isSecondaryDisplay, isViewerUrlMode, onCoreMessage, serverSettingsOf, storedBool, type Renderable, type ServerSettings } from "@/utils";
@@ -120,6 +120,9 @@ export interface DashboardState {
   /** A one-finger drag in direct touch scrolls rather than drags. */
   touchScroll: boolean;
   toggleTouchScroll: () => void;
+  /** RTS touch gestures are on. */
+  rtsGestures: boolean;
+  toggleRtsGestures: () => void;
   rtsKeyboard: boolean;
   toggleRtsKeyboard: () => void;
   /**
@@ -221,6 +224,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return TRACKPAD_SPEEDS.includes(stored) ? stored : 1;
   });
   const [touchScroll, setTouchScroll] = React.useState(() => storedBool(TOUCH_SCROLL_KEY, false));
+  const [rtsGestures, setRtsGestures] = React.useState(() => storedBool(RTS_GESTURES_KEY, false));
   const [rtsKeyboard, setRtsKeyboard] = React.useState(() => storedBool(RTS_KEYBOARD_KEY, false));
   const [keyboardButton, setKeyboardButton] = React.useState(true);
   // Turned on by the user, which outranks a hardware keyboard's verdict.
@@ -378,6 +382,14 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const toggleTouchScroll = React.useCallback(() => {
     setTouchScroll((active) => {
       post({ type: "setTouchScroll", value: !active });
+      return !active;
+    });
+  }, []);
+
+  /** RTS touch gestures are client-only; the core persists rts_gestures itself. */
+  const toggleRtsGestures = React.useCallback(() => {
+    setRtsGestures((active) => {
+      post({ type: "setRtsGestureMode", value: !active });
       return !active;
     });
   }, []);
@@ -561,6 +573,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     setTrackpadSpeed,
     touchScroll,
     toggleTouchScroll,
+    rtsGestures,
+    toggleRtsGestures,
     rtsKeyboard,
     toggleRtsKeyboard,
     keyboardButton: keyboardButtonShown,

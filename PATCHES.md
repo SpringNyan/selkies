@@ -107,7 +107,44 @@
 
 ---
 
-## 2. 侧栏刷新按钮
+## 2. RTS 触摸手势
+
+### 开关和入口
+
+- 新增本地存储键 `rts_gestures`，默认关闭，由 core 持久化。
+- Dashboard 状态：`rtsGestures`、`toggleRtsGestures`；sidebar 触控开关列表新增 `.rts-gestures-button`，标题键 `rtsGesturesTitle`（所有 locale），发送 `setRtsGestureMode` 消息。
+- `selkies-ws-core.ts`、`selkies-wr-core.ts` 读取并在创建输入实例时应用 `rts_gestures`；消息 `setRtsGestureMode` 保存并调用 `Input.setRtsGestureMode`。
+- `Input.setRtsGestureMode` 切换开关时调用既有 `_resetPointerState()`，清掉触摸状态和按住的按钮。
+- 新增文件 `web/selkies-web-core/lib/rts-gestures.ts`；`input.ts` 只增加 RTS 字段、构造接线、入口钩子、接管方法和重置清理，原版触摸/触控板处理器主体不搬移、不拆分、不重写。
+
+### 判定原则
+
+- 1 指映射左键，2 指映射右键，3 指映射中键；大于 3 指无动作到全部抬起。
+- 尚未决定动作的候选态增减手指，立即按新的手指数重新判定。
+- 单指长按从原版右键点击改为左键按住拖动；二指、三指沿用单指行为，按键分别为右键、中键。长按时刻、迟到补偿和长按前移动限制沿用原版，`Input` 把原有常量传给控制器。
+- tap 的所有手指数都采用原版单指时间规则；直接触摸在 250–749ms 抬起二指、三指也分别点击右键、中键。直接触摸使用原有点击短脉冲；触控板使用原点按后 `TRACKPAD_TAP_HOLD_MS` 释放机制。
+- 拖动一旦开始就锁定按钮：加减手指但未全部抬起继续拖动，全部抬起才释放。直接触摸位置取当前剩余手指中点并经原版坐标换算和发送；触控板继续调用原版 `_trackpadMove`，接触点集合变化只重设移动基准，不产生假位移。
+- 多指 tap 已成立但只抬起部分手指时保留原 tap 的按钮和手指数：剩余手指移动转为同按键拖动，其余手指在点击时限内全部抬起则完成点击。
+- 立即移动：
+  - 单指直接触摸越过原版 tap 阈值后是原版左键拖动；单指滚动模式交给原版单指滚动。
+  - 单指触控板继续原版相对指针移动，越过阈值只取消点击/长按资格。
+  - 双指移动继续调用原版 `_twoFingerStart`/`_twoFingerMove`；在原版判定滚动或捏合前仍可点击或长按，一旦判定，接管给原版处理器。
+  - 三指在候选态立即移动后本次手势无动作，减为二指或一指也保持无动作直到全部抬起。
+- 触控板 tap 点击后的多指接管要求完整原手指数在初次原版期限内全部到齐，先到手指不延长或重设计时；到期不齐则释放按钮，已落下手指重新作为候选；接管后未移动就抬起沿用原版追加点击。
+
+### 复用原版机制
+
+- RTS 直接调用原版：`_twoFingerStart`、`_twoFingerMove`、`_twoFinger.kind`、`_trackpadMove`、`_calculateTouchCoordinates`、`_sendMouseState`/`_sendRtsPointerState`、`buttonMask` 所有权语义。
+- RTS 复制到自身文件的只有闭在原版处理器内部、没有可调用入口的短逻辑：`_armLongPress` 的迟到补偿、触控板 `moved` 更新循环、直接触摸 tap 时间/阈值和点击脉冲、触控板 tap 释放计时、`_forgetLiftedTouches` 的缺失判定。时间值由 `Input` 从原常量传入，不定义第二份。
+- 原版双指判定滚动或捏合后，`Input` 的 `_rtsTakeOverTouch`/`_rtsTakeOverTrackpad` 将当前接触点接入原 `_activeTouches`/`_trackpadTouches`，保留原 `_twoFinger` 已累积的状态；此后事件直接走原处理器，加指、减指、触控板 handoff 和抬起均与原版一致。原接触点清空后 `_finishRtsDelegation` 退出接管。
+
+### 测试
+
+- 新增 `tests/tools/rts_gestures_audit.ts`，并注册到 `crates/xtask/src/suites/table.rs` 的 unit tier。
+
+---
+
+## 3. 侧栏刷新按钮
 
 - Sidebar 头部 `header-controls` 中新增刷新按钮 `.refresh-button`，点击执行 `window.location.reload()`。
 - 使用 `lucide-react` 的 `RefreshCw` 图标。
@@ -116,7 +153,7 @@
 
 ---
 
-## 3. 触摸端 sidebar 手柄退出 gaming mode
+## 4. 触摸端 sidebar 手柄退出 gaming mode
 
 - 在 touch 客户端且处于 gaming mode 时，sidebar 手柄保持可见。
 - 点击该手柄直接退出 gaming mode（`d.toggleGamingMode()`），不再切换抽屉开关。
@@ -126,7 +163,7 @@
 
 ---
 
-## 4. 统一全屏键盘锁
+## 5. 统一全屏键盘锁
 
 - 普通全屏（README 中 “Fullscreen”，按钮或 `Ctrl+Shift+F`）现在也请求键盘锁，与 gaming mode 使用同一机制：
   - `Input.enterFullscreen()` 向 `requestFullscreen` 传入 `_gamingFullscreenOptions()`。
@@ -137,16 +174,17 @@
 
 ---
 
-## 5. 测试和审计
+## 6. 测试和审计
 
 - 新增单元审计并注册到 `crates/xtask/src/suites/table.rs` 的 unit tier：
   - `tools/rts_keyboard_audit.ts`
+  - `tools/rts_gestures_audit.ts`
 - `tests/e2e/touch_controls.spec.ts` 增加 RTS 键盘检查，并在 Firefox 持久 profile 清理时加入 `rts_keyboard`。
 - 相关已有测试的期望随上述行为调整：`tests/tools/pointer_lock_audit.ts`（统一全屏键盘锁）。
 
 ---
 
-## 6. 上游同步检查清单
+## 7. 上游同步检查清单
 
 同步新上游时按以下顺序检查：
 
@@ -157,3 +195,6 @@
 5. 新增文件 `rts-keyboard.ts`、`rts-keyboard.tsx`、`rts-keyboard.css` 和对应审计是否被上游同目录改动影响。
 6. `web/selkies-dashboard/src/translations.ts`：确认 `rtsKeyboardTitle`、`rtsModeButtonTitle`、`refreshPageTitle` 在所有 locale 保留。
 7. `tests/e2e/touch_controls.spec.ts`、`tests/tools/pointer_lock_audit.ts`、`crates/xtask/src/suites/table.rs`：确认测试入口和清理键没有被上游覆盖。
+8. `web/selkies-web-core/lib/input.ts`：确认 RTS 手势字段、`setRtsGestureMode`、入口钩子、`_rtsTakeOverTouch`/`_rtsTakeOverTrackpad`/`_finishRtsDelegation` 和重置清理仍在。
+9. `web/selkies-web-core/lib/rts-gestures.ts` 新增文件及 `tests/tools/rts_gestures_audit.ts` 是否被上游新增文件影响；确认 `setRtsGestureMode` 消息和 `rts_gestures` 键在 `selkies-ws-core.ts`、`selkies-wr-core.ts`、`touch-controls.ts` 保留。
+10. `web/selkies-dashboard/src/translations.ts`：确认 `rtsGesturesTitle` 在所有 locale 保留。
