@@ -401,13 +401,14 @@ export class RtsGestureController {
         }
         if (gesture.count === 3) {
             const slopSq = this.timings.twoFingerSlopPx * this.timings.twoFingerSlopPx;
-            const cancelled = this.mode === 'direct'
+            const moved = this.mode === 'direct'
                 ? this.anyDirectMovedBeyond(slopSq)
                 : this.anyTrackpadMoved();
-            if (cancelled) {
-                this.clearHold(gesture);
-                gesture.phase = 'inert';
-                this.host.clearTwoFinger();
+            if (moved) {
+                this.beginDrag(
+                    gesture, gesture.buttonBit, event.timeStamp, priorCentroid, priorTime,
+                );
+                if (this.mode === 'trackpad') this.moveDrag(gesture, event);
             }
         }
     }
@@ -652,12 +653,12 @@ export class RtsGestureController {
     }
 
     private finishDrag(gesture: RtsGesture): void {
-        const bit = gesture.buttonBit;
-        const extraClick = gesture.fromTapHold && !gesture.dragMoved;
+        const normalClick = gesture.fromTapHold && !gesture.dragMoved;
+        const count = gesture.count;
         this.releaseOwned(gesture);
         this.host.clearTwoFinger();
         this.gesture = null;
-        if (extraClick) this.clickTrackpadImmediate(bit);
+        if (normalClick) this.createTapHold(bitForCount(count), count);
     }
 
     private finishTapWait(gesture: RtsGesture, point: Point): void {
@@ -711,12 +712,12 @@ export class RtsGestureController {
         const hold = this.tapHold;
         if (!hold) return;
         const count = this.contacts.size;
-        if (count === hold.count) {
+        if (count <= hold.count) {
             this.cancelTapHoldTimer(hold);
             this.tapHold = null;
             const point = this.centroid();
             const gesture: RtsGesture = {
-                mode: 'trackpad', phase: 'drag', count: hold.count,
+                mode: 'trackpad', phase: 'drag', count,
                 buttonBit: hold.bit, ownedBit: hold.owned ? hold.bit : 0,
                 holdTimer: null, dragMoved: false, fromTapHold: true,
                 tapValid: false,
@@ -745,11 +746,6 @@ export class RtsGestureController {
         this.cancelTapHoldTimer(hold);
         if (hold.owned) this.host.releaseButton(hold.bit);
         this.tapHold = null;
-    }
-
-    private clickTrackpadImmediate(bit: number): void {
-        if (!this.host.pressButton(bit)) return;
-        this.host.releaseButton(bit);
     }
 
     // --- direct clicks ----------------------------------------------------

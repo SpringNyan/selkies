@@ -317,7 +317,7 @@ function movingWithButton(sent: Sent, bit: number): boolean {
         movingWithButton(sent, 4) && !scrolled(sent), JSON.stringify(right));
 }
 
-// --- direct touch: three-finger tap, hold and inert movement -------------
+// --- direct touch: three-finger tap, hold and immediate movement ---------
 {
     const { input, sent } = makeInput();
     const a = touch(1, 400, 300);
@@ -372,9 +372,10 @@ function movingWithButton(sent: Sent, bit: number): boolean {
     fire(input, 'touchend', [b3], [c3]);
     fire(input, 'touchend', [c3], []);
     advance(800);
-    check('direct: three-finger immediate movement stays inert down to one finger',
-        transitions(sent, 1).length === 0 && transitions(sent, 2).length === 0 &&
-        transitions(sent, 4).length === 0 && !scrolled(sent), JSON.stringify(sent));
+    check('direct: three-finger immediate movement drags middle down to one finger',
+        transitions(sent, 2).length === 2 && transitions(sent, 1).length === 0 &&
+        transitions(sent, 4).length === 0 && movingWithButton(sent, 2) && !scrolled(sent),
+        JSON.stringify(sent));
 }
 
 // --- direct touch: original scroll path and single-finger scroll ---------
@@ -432,6 +433,33 @@ for (const trackpad of [false, true]) {
 }
 
 // --- trackpad: taps, holds and immediate movement ------------------------
+{
+    const { input, sent } = makeInput(true);
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    const c = touch(3, 450, 400);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
+    fire(input, 'touchstart', [c], [a, b, c]);
+    const a2 = touch(1, 420, 320);
+    const b2 = touch(2, 520, 320);
+    const c2 = touch(3, 470, 420);
+    fire(input, 'touchmove', [a2, b2, c2], [a2, b2, c2]);
+    const moving = transitions(sent, 2);
+    fire(input, 'touchend', [a2], [b2, c2]);
+    const b3 = touch(2, 540, 330);
+    const c3 = touch(3, 490, 430);
+    fire(input, 'touchmove', [b3, c3], [b3, c3]);
+    fire(input, 'touchend', [b3], [c3]);
+    fire(input, 'touchend', [c3], []);
+    advance(20);
+    const middle = transitions(sent, 2);
+    check('trackpad: three-finger immediate movement drags middle down to one finger',
+        moving.length === 1 && moving[0][1] === 'down' && middle.length === 2 &&
+        middle[1][1] === 'up' && movingWithButton(sent, 2) &&
+        transitions(sent, 1).length === 0 && transitions(sent, 4).length === 0 &&
+        !scrolled(sent), JSON.stringify(sent));
+}
 {
     const { input, sent } = makeInput(true);
     const t = touch(1, 400, 300);
@@ -622,9 +650,9 @@ for (const trackpad of [false, true]) {
     fire(input, 'touchend', [c2, d2], []);
     advance(20);
     const right = transitions(sent, 4);
-    check('trackpad: a partial pickup does not extend the first deadline',
+    check('trackpad: a smaller second press picks up right and added fingers keep it',
         right.length === 2 && right[0][1] === 'down' && right[1][1] === 'up' &&
-        !movingWithButton(sent, 4), JSON.stringify(right));
+        movingWithButton(sent, 4) && !scrolled(sent), JSON.stringify(right));
 }
 {
     const { input, sent } = makeInput(true);
@@ -646,14 +674,129 @@ for (const trackpad of [false, true]) {
     fire(input, 'touchmove', [movedOn], [movedOn]);
     fire(input, 'touchend', [movedOn], []);
     advance(20);
-    const movedAfter = sent.some(([, msg]) => {
-        const p = msg.split(',');
-        return p[0] === 'm2' && Number(p[1]) > 0 && (Number(p[3]) & 4) === 0;
-    });
-    check('trackpad: an incomplete pickup releases right at its first deadline and the rest moves',
-        rightAtMove.length === 1 && released.length === 2 && released[1][1] === 'up' &&
-        transitions(sent, 4).length === 2 && movedAfter,
-        JSON.stringify({ rightAtMove, released, movedAfter }));
+    check('trackpad: a smaller pickup drags right without waiting for the first deadline',
+        rightAtMove.length === 1 && released.length === 1 &&
+        transitions(sent, 4).length === 2 && movingWithButton(sent, 4),
+        JSON.stringify({ rightAtMove, released }));
+}
+{
+    const { input, sent } = makeInput(true);
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    const c = touch(3, 450, 400);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
+    fire(input, 'touchstart', [c], [a, b, c]);
+    advance(50);
+    fire(input, 'touchend', [a, b, c], []);
+    advance(50);
+    const d = touch(4, 400, 300);
+    fire(input, 'touchstart', [d], [d]);
+    fire(input, 'touchend', [d], []);
+    advance(200);
+    const middle = transitions(sent, 2);
+    const left = transitions(sent, 1);
+    check('trackpad: three-finger tap then one-finger tap is a middle click then a left click',
+        middle.length === 2 && middle[0][1] === 'down' && middle[1][1] === 'up' &&
+        left.length === 2 && left[0][1] === 'down' && left[1][1] === 'up' &&
+        transitions(sent, 4).length === 0, JSON.stringify({ middle, left }));
+}
+{
+    const { input, sent } = makeInput(true);
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    const c = touch(3, 450, 400);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
+    fire(input, 'touchstart', [c], [a, b, c]);
+    advance(50);
+    fire(input, 'touchend', [a, b, c], []);
+    advance(50);
+    const d = touch(4, 400, 300);
+    fire(input, 'touchstart', [d], [d]);
+    const moved = touch(4, 430, 300);
+    fire(input, 'touchmove', [moved], [moved]);
+    fire(input, 'touchend', [moved], []);
+    advance(200);
+    check('trackpad: three-finger tap then one-finger move is a middle drag',
+        transitions(sent, 2).length === 2 && movingWithButton(sent, 2) &&
+        transitions(sent, 1).length === 0, JSON.stringify(sent));
+}
+{
+    const { input, sent } = makeInput(true);
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
+    advance(50);
+    fire(input, 'touchend', [a, b], []);
+    advance(50);
+    const c = touch(3, 400, 300);
+    fire(input, 'touchstart', [c], [c]);
+    fire(input, 'touchend', [c], []);
+    advance(200);
+    const right = transitions(sent, 4);
+    const left = transitions(sent, 1);
+    check('trackpad: two-finger tap then one-finger tap is a right click then a left click',
+        right.length === 2 && left.length === 2, JSON.stringify({ right, left }));
+}
+{
+    const { input, sent } = makeInput(true);
+    const a = touch(1, 400, 300);
+    fire(input, 'touchstart', [a], [a]);
+    advance(50);
+    fire(input, 'touchend', [a], []);
+    advance(50);
+    const b = touch(2, 400, 300);
+    fire(input, 'touchstart', [b], [b]);
+    fire(input, 'touchend', [b], []);
+    advance(200);
+    const left = transitions(sent, 1);
+    check('trackpad: two one-finger taps remain a left-button double click',
+        left.length === 4 && left[0][1] === 'down' && left[1][1] === 'up' &&
+        left[2][1] === 'down' && left[3][1] === 'up', JSON.stringify(left));
+}
+{
+    const { input, sent } = makeInput(true);
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
+    advance(50);
+    fire(input, 'touchend', [a, b], []);
+    advance(50);
+    const c = touch(3, 400, 300);
+    const d = touch(4, 500, 300);
+    const e = touch(5, 450, 400);
+    fire(input, 'touchstart', [c, d, e], [c, d, e]);
+    fire(input, 'touchend', [c, d, e], []);
+    advance(200);
+    const right = transitions(sent, 4);
+    const middle = transitions(sent, 2);
+    check('trackpad: a larger second press does not take over and runs as its own tap',
+        right.length === 2 && middle.length === 2, JSON.stringify({ right, middle }));
+}
+{
+    const { input, sent } = makeInput(true);
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    const c = touch(3, 450, 400);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
+    fire(input, 'touchstart', [c], [a, b, c]);
+    advance(50);
+    fire(input, 'touchend', [a, b, c], []);
+    advance(50);
+    const d = touch(4, 400, 300);
+    fire(input, 'touchstart', [d], [d]);
+    advance(800);
+    fire(input, 'touchend', [d], []);
+    advance(200);
+    const middle = transitions(sent, 2);
+    const left = transitions(sent, 1);
+    check('trackpad: a stationary smaller pickup does not become a drag with time',
+        middle.length === 2 && left.length === 2 && !movingWithButton(sent, 2),
+        JSON.stringify({ middle, left }));
 }
 
 // --- trackpad: original scroll handoff -----------------------------------
