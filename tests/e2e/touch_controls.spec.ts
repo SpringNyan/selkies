@@ -823,9 +823,9 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
         } else {
             const before = await js(page, 'window.webrtcInput ? window.webrtcInput._trackpadMode : null');
             const icon = await js(page, '(() => { const el = document.querySelector(\'[data-rts-control="mode-toggle"] svg\'); return el ? el.getAttribute("class") : ""; })()');
-            res.check(`${tag}: the mode switch uses the pointer icon in touch and trackpad mode`,
-                typeof icon === 'string' && icon.includes('lucide-pointer') &&
-                !icon.includes('hand') && !icon.includes('touchpad'), r(icon));
+            const iconName = before === true ? 'lucide-touchpad' : 'lucide-pointer';
+            res.check(`${tag}: the mode switch uses pointer for direct touch and touchpad for trackpad mode`,
+                typeof icon === 'string' && icon.includes(iconName) && !icon.includes('hand'), r(icon));
             await f.down([1, mode[0], mode[1]]);
             await sleep(80);
             await f.up(1);
