@@ -25,6 +25,7 @@ const en: Dictionary = {
     rtsGesturesTitle: "RTS Gestures",
     rtsKeyboardTitle: "RTS Keyboard",
     rtsModeButtonTitle: "Touch / trackpad switch",
+    rtsWheelButtonTitle: "Scroll wheel",
     refreshPageTitle: "Refresh page",
     trackpadSpeedLabel: "Trackpad speed",
     keyPalette: {
@@ -488,6 +489,7 @@ const es: Dictionary = {
     rtsGesturesTitle: "Gestos RTS",
     rtsKeyboardTitle: "Teclado RTS",
     rtsModeButtonTitle: "Cambiar tacto / trackpad",
+    rtsWheelButtonTitle: "Rueda de desplazamiento",
     refreshPageTitle: "Actualizar página",
     trackpadSpeedLabel: "Velocidad del trackpad",
     keyPalette: {
@@ -951,6 +953,7 @@ const zh_cn: Dictionary = {
     rtsGesturesTitle: "RTS 手势",
     rtsKeyboardTitle: "RTS 键盘",
     rtsModeButtonTitle: "切换触摸/触控板",
+    rtsWheelButtonTitle: "滚轮",
     refreshPageTitle: "刷新页面",
     trackpadSpeedLabel: "触控板速度",
     keyPalette: {
@@ -1414,6 +1417,7 @@ const zh_tw: Dictionary = {
     rtsGesturesTitle: "RTS 手勢",
     rtsKeyboardTitle: "RTS 鍵盤",
     rtsModeButtonTitle: "切換觸控/觸控板",
+    rtsWheelButtonTitle: "滾輪",
     refreshPageTitle: "重新整理頁面",
     trackpadSpeedLabel: "觸控板速度",
     keyPalette: {
@@ -1877,6 +1881,7 @@ const hi: Dictionary = {
     rtsGesturesTitle: "RTS जेस्चर",
     rtsKeyboardTitle: "RTS कीबोर्ड",
     rtsModeButtonTitle: "टच / ट्रैकपैड बदलें",
+    rtsWheelButtonTitle: "स्क्रॉल व्हील",
     refreshPageTitle: "पृष्ठ रीफ़्रेश करें",
     trackpadSpeedLabel: "ट्रैकपैड गति",
     keyPalette: {
@@ -2340,6 +2345,7 @@ const pt: Dictionary = {
     rtsGesturesTitle: "Gestos RTS",
     rtsKeyboardTitle: "Teclado RTS",
     rtsModeButtonTitle: "Alternar toque / trackpad",
+    rtsWheelButtonTitle: "Roda de rolagem",
     refreshPageTitle: "Atualizar página",
     trackpadSpeedLabel: "Velocidade do trackpad",
     keyPalette: {
@@ -2803,6 +2809,7 @@ const fr: Dictionary = {
     rtsGesturesTitle: "Gestes RTS",
     rtsKeyboardTitle: "Clavier RTS",
     rtsModeButtonTitle: "Basculer tactile / pavé tactile",
+    rtsWheelButtonTitle: "Molette de défilement",
     refreshPageTitle: "Actualiser la page",
     trackpadSpeedLabel: "Vitesse du pavé tactile",
     keyPalette: {
@@ -3266,6 +3273,7 @@ const ru: Dictionary = {
     rtsGesturesTitle: "Жесты RTS",
     rtsKeyboardTitle: "RTS-клавиатура",
     rtsModeButtonTitle: "Переключить касание / трекпад",
+    rtsWheelButtonTitle: "Колесо прокрутки",
     refreshPageTitle: "Обновить страницу",
     trackpadSpeedLabel: "Скорость трекпада",
     keyPalette: {
@@ -3729,6 +3737,7 @@ const de: Dictionary = {
     rtsGesturesTitle: "RTS-Gesten",
     rtsKeyboardTitle: "RTS-Tastatur",
     rtsModeButtonTitle: "Touch / Trackpad umschalten",
+    rtsWheelButtonTitle: "Scrollrad",
     refreshPageTitle: "Seite aktualisieren",
     trackpadSpeedLabel: "Trackpad-Geschwindigkeit",
     keyPalette: {
@@ -4192,6 +4201,7 @@ const tr: Dictionary = {
     rtsGesturesTitle: "RTS Hareketleri",
     rtsKeyboardTitle: "RTS Klavye",
     rtsModeButtonTitle: "Dokunma / trackpad değiştir",
+    rtsWheelButtonTitle: "Kaydırma tekerleği",
     refreshPageTitle: "Sayfayı yenile",
     trackpadSpeedLabel: "Dokunmatik yüzey hızı",
     keyPalette: {
@@ -4655,6 +4665,7 @@ const it: Dictionary = {
     rtsGesturesTitle: "Gesti RTS",
     rtsKeyboardTitle: "Tastiera RTS",
     rtsModeButtonTitle: "Alterna tocco / trackpad",
+    rtsWheelButtonTitle: "Rotellina di scorrimento",
     refreshPageTitle: "Aggiorna pagina",
     trackpadSpeedLabel: "Velocità del trackpad",
     keyPalette: {
@@ -5118,6 +5129,7 @@ const nl: Dictionary = {
     rtsGesturesTitle: "RTS-gebaren",
     rtsKeyboardTitle: "RTS-toetsenbord",
     rtsModeButtonTitle: "Wissel aanraking / trackpad",
+    rtsWheelButtonTitle: "Scrollwiel",
     refreshPageTitle: "Pagina vernieuwen",
     trackpadSpeedLabel: "Trackpadsnelheid",
     keyPalette: {
@@ -5581,6 +5593,7 @@ const ar: Dictionary = {
     rtsGesturesTitle: "إيماءات RTS",
     rtsKeyboardTitle: "لوحة مفاتيح RTS",
     rtsModeButtonTitle: "تبديل اللمس / لوحة اللمس",
+    rtsWheelButtonTitle: "عجلة التمرير",
     refreshPageTitle: "تحديث الصفحة",
     trackpadSpeedLabel: "سرعة لوحة اللمس",
     keyPalette: {
@@ -6044,6 +6057,7 @@ const ko: Dictionary = {
     rtsGesturesTitle: "RTS 제스처",
     rtsKeyboardTitle: "RTS 키보드",
     rtsModeButtonTitle: "터치 / 트랙패드 전환",
+    rtsWheelButtonTitle: "스크롤 휠",
     refreshPageTitle: "페이지 새로고침",
     trackpadSpeedLabel: "트랙패드 속도",
     keyPalette: {
@@ -6507,6 +6521,7 @@ const ja: Dictionary = {
     rtsGesturesTitle: "RTS ジェスチャー",
     rtsKeyboardTitle: "RTS キーボード",
     rtsModeButtonTitle: "タッチ / トラックパッド切替",
+    rtsWheelButtonTitle: "スクロールホイール",
     refreshPageTitle: "ページを再読み込み",
     trackpadSpeedLabel: "トラックパッドの速度",
     keyPalette: {
@@ -6970,6 +6985,7 @@ const vi: Dictionary = {
     rtsGesturesTitle: "Cử chỉ RTS",
     rtsKeyboardTitle: "Bàn phím RTS",
     rtsModeButtonTitle: "Chuyển cảm ứng / bàn di chuột",
+    rtsWheelButtonTitle: "Bánh xe cuộn",
     refreshPageTitle: "Tải lại trang",
     trackpadSpeedLabel: "Tốc độ bàn di chuột",
     keyPalette: {
@@ -7433,6 +7449,7 @@ const th: Dictionary = {
     rtsGesturesTitle: "ท่าทาง RTS",
     rtsKeyboardTitle: "คีย์บอร์ด RTS",
     rtsModeButtonTitle: "สลับการสัมผัส / แทร็คแพด",
+    rtsWheelButtonTitle: "ล้อเลื่อนหน้าจอ",
     refreshPageTitle: "รีโหลดหน้า",
     trackpadSpeedLabel: "ความเร็วแทร็คแพด",
     keyPalette: {
@@ -7896,6 +7913,7 @@ const fil: Dictionary = {
     rtsGesturesTitle: "Mga RTS Gesture",
     rtsKeyboardTitle: "RTS Keyboard",
     rtsModeButtonTitle: "Lumipat ng touch / trackpad",
+    rtsWheelButtonTitle: "Gulong ng pag-scroll",
     refreshPageTitle: "I-reload ang page",
     trackpadSpeedLabel: "Bilis ng trackpad",
     keyPalette: {
@@ -8359,6 +8377,7 @@ const da: Dictionary = {
     rtsGesturesTitle: "RTS-bevægelser",
     rtsKeyboardTitle: "RTS-tastatur",
     rtsModeButtonTitle: "Skift berøring / trackpad",
+    rtsWheelButtonTitle: "Scrollehjul",
     refreshPageTitle: "Opdater siden",
     trackpadSpeedLabel: "Trackpad-hastighed",
     keyPalette: {

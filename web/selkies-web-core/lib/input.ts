@@ -548,7 +548,7 @@ export function slotPlayerIndex(slot: number | number[] | null | undefined): num
 }
 
 /** Finger travel, in CSS pixels, that one wheel notch of a two-finger scroll stands for. */
-const TOUCH_SCROLL_NOTCH_PX = 50;
+export const TOUCH_SCROLL_NOTCH_PX = 50;
 
 /**
  * Finger travel, in CSS pixels, after which a two-finger gesture is a scroll
@@ -5250,6 +5250,18 @@ export class Input {
             this.buttonMask &= ~bit;
         }
         this._sendRtsPointerState();
+    }
+
+    /**
+     * Sends the vertical wheel notches the RTS keyboard's wheel key produced.
+     * Leaves `buttonMask` as it was, as the wheel pulses do.
+     * @param direction
+     * @param magnitude Notches, at least 1.
+     */
+    setRtsWheel(direction: 'up' | 'down', magnitude: number): void {
+        const count = Math.round(Number(magnitude));
+        if (!Number.isFinite(count) || count < 1) return;
+        this._triggerMouseWheel(direction, Math.min(count, 64));
     }
 
     /**

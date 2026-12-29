@@ -6,7 +6,8 @@
 
 /**
  * The fixed RTS keyboard on a virtual clock: its Winlator layout, independent
- * held keys, and the 0-9 / A-Z selectors' tap, hold and scroll rules.
+ * held keys, the wheel key's held scrolling, the mode key's tap/double-tap/hold
+ * rules, and the 0-9 / A-Z selectors' tap, hold and scroll rules.
  *
  * Prints one PASS/FAIL line per check and exits non-zero if any failed.
  * @module
@@ -58,6 +59,7 @@ function advance(ms: number): void {
 type Event = { at: number } & (
     | { kind: 'key'; descriptor: RtsKeyDescriptor; down: boolean }
     | { kind: 'button'; button: number; down: boolean }
+    | { kind: 'wheel'; direction: 'up' | 'down'; magnitude: number }
     | { kind: 'mode' }
     | { kind: 'hide' }
 );
@@ -69,6 +71,7 @@ function makeController(): { controller: RtsKeyboardController; events: Event[];
     const controller = new RtsKeyboardController({
         key: (descriptor, down) => { events.push({ at: now, kind: 'key', descriptor, down }); },
         pointerButton: (button, down) => { events.push({ at: now, kind: 'button', button, down }); },
+        wheel: (direction, magnitude) => { events.push({ at: now, kind: 'wheel', direction, magnitude }); },
         toggleInputMode: () => { events.push({ at: now, kind: 'mode' }); },
         hideKeyboard: () => { events.push({ at: now, kind: 'hide' }); },
         changed: () => { changes.push(now); },
@@ -83,20 +86,49 @@ function makeController(): { controller: RtsKeyboardController; events: Event[];
     const letters = RTS_KEYBOARD_CONTROLS.find((control) => control.id === 'letters');
     const rightMouse = RTS_KEYBOARD_CONTROLS.find((control) => control.id === 'mouse-right');
     const middleMouse = RTS_KEYBOARD_CONTROLS.find((control) => control.id === 'mouse-middle');
+    const backspace = RTS_KEYBOARD_CONTROLS.find((control) => control.id === 'backspace');
+    const wheel = RTS_KEYBOARD_CONTROLS.find((control) => control.id === 'mouse-wheel');
     const modeToggle = RTS_KEYBOARD_CONTROLS.find((control) => control.id === 'mode-toggle');
-    check('layout: has the fixed Winlator controls, the new middle/mode row, both selectors and the mouse keys',
-        RTS_KEYBOARD_CONTROLS.length === 18 && ids.has('esc') && ids.has('del') && ids.has('tab') &&
+    check('layout: has the fixed Winlator controls, the wheel key, both selectors and the mouse keys',
+        RTS_KEYBOARD_CONTROLS.length === 19 && ids.has('esc') && ids.has('del') && ids.has('tab') &&
         ids.has('up') && ids.has('left') && ids.has('right') && ids.has('shift') && ids.has('down') &&
         ids.has('ctrl') && ids.has('alt') && ids.has('mouse-right') && ids.has('backspace') &&
-        ids.has('space') && ids.has('enter') && ids.has('mouse-middle') && ids.has('mode-toggle') &&
+        ids.has('space') && ids.has('enter') && ids.has('mouse-middle') && ids.has('mouse-wheel') &&
+        ids.has('mode-toggle') &&
         digits?.kind === 'range' && letters?.kind === 'range' &&
         rightMouse?.kind === 'pointer' && rightMouse.button === 2 &&
-        middleMouse?.kind === 'pointer' && middleMouse.button === 1 && modeToggle?.kind === 'action',
+        middleMouse?.kind === 'pointer' && middleMouse.button === 1 &&
+        wheel?.kind === 'wheel' && modeToggle?.kind === 'action',
         `${RTS_KEYBOARD_CONTROLS.length} controls`);
     check('layout: the digits selector starts at 1 and the letters selector at A',
         digits?.kind === 'range' && rtsRangeLabel(digits, 0) === '1' && rtsRangeLabel(digits, 9) === '0' &&
         letters?.kind === 'range' && rtsRangeLabel(letters, 0) === 'A' && rtsRangeLabel(letters, 25) === 'Z',
         digits?.kind === 'range' ? `${rtsRangeLabel(digits, 0)}..${rtsRangeLabel(digits, 9)}` : '');
+    const viewportW = 1600;
+    const viewportH = 900;
+    const geometry = (control: { x: number; y: number; width: number; height: number }): {
+        top: number; bottom: number; right: number;
+    } => {
+        const width = control.width / 100 * viewportW;
+        const height = control.height / 100 * viewportW;
+        return {
+            top: control.y * viewportH - height / 2,
+            bottom: control.y * viewportH + height / 2,
+            right: control.x * viewportW + width / 2,
+        };
+    };
+    if (letters && letters.kind === 'range' && modeToggle && rightMouse && middleMouse && backspace) {
+        const selector = geometry(letters);
+        const mode = geometry(modeToggle);
+        const rowGap = geometry(rightMouse).top - geometry(middleMouse).bottom;
+        const modeGap = mode.top - selector.bottom;
+        check('layout: the mode switch sits below the letters selector, right-aligned with the button column and one row gap below',
+            Math.abs(modeGap - rowGap) < 0.01 && Math.abs(mode.right - geometry(backspace).right) < 0.01 &&
+            Math.abs(modeToggle.x - backspace.x) < 1e-9 && Math.abs(modeToggle.width - backspace.width) < 1e-9,
+            JSON.stringify({ modeGap, rowGap, modeRight: mode.right, backspaceRight: geometry(backspace).right }));
+    } else {
+        check('layout: the mode switch sits below the letters selector, right-aligned with the button column and one row gap below', false);
+    }
 }
 
 // --- independent key holds and the right mouse key -----------------------
@@ -132,7 +164,77 @@ function makeController(): { controller: RtsKeyboardController; events: Event[];
         events[1].kind === 'button' && events[1].button === 1 && !events[1].down, JSON.stringify(events));
 }
 
-// --- mode button: tap switches touch/trackpad, double tap hides, 750 ms switches arrows/WASD -
+// --- wheel key: a plain press sends nothing; another pointer's vertical travel scrolls while held ---
+{
+    const { controller, events } = makeController();
+    controller.pointerDown(1, 'mouse-wheel', 10, 50);
+    controller.pointerUp(1);
+    check('wheel: a plain press and release sends nothing and leaves the wheel unheld',
+        events.length === 0 && !controller.isWheelHeld(), JSON.stringify(events));
+}
+{
+    const { controller, events } = makeController();
+    controller.pointerDown(1, 'mouse-wheel', 10, 50);
+    controller.wheelGestureDown(2, 500);
+    controller.wheelGestureMove(2, 470);
+    const beforeThreshold = events.length;
+    controller.wheelGestureMove(2, 440);
+    controller.wheelGestureUp(2);
+    check('wheel: upward travel sends wheel-up notches after the shared notch distance',
+        beforeThreshold === 0 && events.length === 1 && events[0].kind === 'wheel' &&
+        events[0].direction === 'up' && events[0].magnitude === 1, JSON.stringify(events));
+}
+{
+    const { controller, events } = makeController();
+    controller.pointerDown(1, 'mouse-wheel', 10, 50);
+    controller.wheelGestureDown(2, 400);
+    controller.wheelGestureMove(2, 370);
+    controller.wheelGestureMove(2, 410);
+    controller.wheelGestureMove(2, 460);
+    check('wheel: downward travel sends wheel-down notches',
+        events.length === 1 && events[0].kind === 'wheel' && events[0].direction === 'down' &&
+        events[0].magnitude === 1, JSON.stringify(events));
+}
+{
+    const { controller, events } = makeController();
+    controller.pointerDown(1, 'mouse-wheel', 10, 50);
+    controller.wheelGestureDown(2, 100);
+    controller.wheelGestureDown(3, 200);
+    controller.wheelGestureMove(2, 40);
+    const onePointerMoved = events.length;
+    controller.wheelGestureMove(2, 0);
+    const bothMoved = events.length;
+    controller.wheelGestureUp(2);
+    controller.wheelGestureUp(3);
+    check('wheel: two scrolling pointers travel by their centroid, so one finger moves half as far',
+        onePointerMoved === 0 && bothMoved === 1 && events[0]?.kind === 'wheel' &&
+        events[0].direction === 'up', JSON.stringify(events));
+}
+{
+    const { controller, events } = makeController();
+    controller.pointerDown(1, 'mouse-wheel', 10, 50);
+    controller.wheelGestureDown(2, 500);
+    controller.wheelGestureMove(2, 440);
+    controller.pointerUp(1);
+    const beforeMove = events.length;
+    controller.wheelGestureMove(2, 300);
+    controller.pointerDown(3, 'mouse-wheel', 10, 50);
+    controller.pointerUp(3);
+    check('wheel: releasing the wheel cancels scrolling pointers and ignores their later moves',
+        beforeMove === 1 && events.length === 1 && !controller.isWheelHeld(), JSON.stringify(events));
+}
+{
+    const { controller, events } = makeController();
+    controller.pointerDown(1, 'mouse-wheel', 10, 50);
+    controller.wheelGestureDown(2, 500);
+    controller.wheelGestureMove(2, 440);
+    controller.reset();
+    controller.wheelGestureMove(2, 300);
+    check('wheel: reset releases the wheel and clears its scrolling pointers',
+        events.length === 1 && !controller.isWheelHeld(), JSON.stringify(events));
+}
+
+// --- mode button: tap switches touch/trackpad, double tap switches arrows/WASD, hold hides ---
 {
     const { controller, events, changes } = makeController();
     const hold = RTS_KEYBOARD_TIMINGS.tapHoldMs;
@@ -156,9 +258,10 @@ function makeController(): { controller: RtsKeyboardController; events: Event[];
     controller.pointerDown(2, 'mode-toggle', 10, 50);
     controller.pointerUp(2);
     advance(hold);
-    check('mode: a second short tap inside the hold hides once without switching input mode',
-        events.filter((event) => event.kind === 'hide').length === 1 &&
-        events.filter((event) => event.kind === 'mode').length === 0, JSON.stringify(events));
+    check('mode: a second short tap inside the hold switches WASD without switching input mode or hiding',
+        events.filter((event) => event.kind === 'hide').length === 0 &&
+        events.filter((event) => event.kind === 'mode').length === 0 &&
+        controller.isWasdMode(), JSON.stringify(events));
 }
 {
     const { controller, events } = makeController();
@@ -181,9 +284,9 @@ function makeController(): { controller: RtsKeyboardController; events: Event[];
     controller.pointerDown(2, 'mode-toggle', 10, 50);
     advance(750);
     controller.pointerUp(2);
-    check('mode: a second press that becomes a long press keeps the first tap and switches WASD',
+    check('mode: a second press that becomes a long press keeps the first tap and hides the keyboard',
         events.filter((event) => event.kind === 'mode').length === 1 &&
-        events.filter((event) => event.kind === 'hide').length === 0 && controller.isWasdMode(),
+        events.filter((event) => event.kind === 'hide').length === 1 && !controller.isWasdMode(),
         JSON.stringify({ events, wasd: controller.isWasdMode() }));
 }
 {
@@ -193,9 +296,10 @@ function makeController(): { controller: RtsKeyboardController; events: Event[];
     advance(50);
     controller.pointerDown(2, 'mode-toggle', 10, 50);
     controller.pointerCancel(2);
-    check('mode: a canceled second press keeps the first tap and does not hide',
+    check('mode: a canceled second press keeps the first tap and does not hide or switch WASD',
         events.filter((event) => event.kind === 'mode').length === 1 &&
-        events.filter((event) => event.kind === 'hide').length === 0, JSON.stringify(events));
+        events.filter((event) => event.kind === 'hide').length === 0 && !controller.isWasdMode(),
+        JSON.stringify(events));
 }
 {
     const { controller, events } = makeController();
@@ -213,25 +317,25 @@ function makeController(): { controller: RtsKeyboardController; events: Event[];
     controller.pointerUp(1);
     advance(50);
     controller.pointerDown(2, 'mode-toggle', 10, 50);
+    advance(750);
     controller.pointerUp(2);
     const released = events.find((event) => event.kind === 'key' && !event.down);
-    check('mode: double-tap hiding releases another held key',
+    check('mode: holding the mode switch hides and releases another held key',
         events.filter((event) => event.kind === 'hide').length === 1 &&
         released?.kind === 'key' && released.descriptor.code === 'Escape', JSON.stringify(events));
 }
 {
     const { controller, events, changes } = makeController();
     controller.pointerDown(1, 'mode-toggle', 10, 50);
-    advance(749);
-    const before = controller.isWasdMode();
-    advance(1);
-    const toggled = controller.isWasdMode();
+    controller.pointerUp(1);
+    controller.pointerDown(2, 'mode-toggle', 10, 50);
+    controller.pointerUp(2);
     const modeEvents = events.filter((event) => event.kind === 'mode').length;
     const labels = ['up', 'left', 'right', 'down'].map((id) => controller.controlLabel(id));
-    controller.pointerUp(1);
-    check('mode: reaching 750 ms switches arrows to WASD immediately, with no settle delay or mode toggle',
-        before === false && toggled === true && changes.length === 1 && modeEvents === 0 &&
-        labels.join('') === 'WADS', JSON.stringify({ labels, changes, modeEvents }));
+    check('mode: a double short tap switches arrows to WASD immediately, with no mode toggle or hide',
+        controller.isWasdMode() && changes.length === 1 && modeEvents === 0 &&
+        events.filter((event) => event.kind === 'hide').length === 0 && labels.join('') === 'WADS',
+        JSON.stringify({ labels, changes, modeEvents }));
     controller.pointerDown(2, 'up', 10, 50);
     controller.pointerUp(2);
     const key = events.find((event) => event.kind === 'key' && event.down);
@@ -242,6 +346,30 @@ function makeController(): { controller: RtsKeyboardController; events: Event[];
     const fresh = makeController().controller;
     check('mode: WASD mode is not persisted in a new controller',
         !fresh.isWasdMode() && fresh.controlLabel('up') === '↑', fresh.controlLabel('up'));
+}
+{
+    const { controller, events } = makeController();
+    controller.pointerDown(1, 'mode-toggle', 10, 50);
+    advance(749);
+    const before = events.length;
+    advance(1);
+    controller.pointerUp(1);
+    check('mode: holding the mode switch hides it at the long-press threshold, without switching WASD or input mode',
+        before === 0 && events.length === 1 && events[0].kind === 'hide' && !controller.isWasdMode(),
+        JSON.stringify(events));
+}
+
+// --- a pointer id reused after a lost release releases its old key instead of sticking ---
+{
+    const { controller, events } = makeController();
+    controller.pointerDown(5, 'esc', 10, 50);
+    const accepted = controller.pointerDown(5, 'enter', 10, 50);
+    const released = events.find((event) => event.kind === 'key' && !event.down);
+    controller.pointerUp(5);
+    check('stale pointer: a new press with a still-held pointer id releases its old key and is accepted',
+        accepted && released?.kind === 'key' && released.descriptor.code === 'Escape' &&
+        events.some((event) => event.kind === 'key' && event.down && event.descriptor.code === 'Enter'),
+        JSON.stringify(events));
 }
 
 // --- active state drives per-control and per-cell highlighting ------------

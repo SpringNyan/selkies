@@ -663,8 +663,8 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
         const controls = await js(page, 'document.querySelectorAll(".rts-keyboard [data-rts-control]").length');
         const through = await js(page, '(() => { const el = document.querySelector(".rts-keyboard"); return el ? getComputedStyle(el).pointerEvents : null; })()');
         const clear = await js(page, '(() => { const el = document.querySelector(".rts-keyboard-control"); return el ? getComputedStyle(el).backgroundColor : null; })()');
-        res.check(`${tag}: the touch controls offer the transparent fixed 18-control RTS keyboard`,
-            offered && controls === 18 && clear === 'rgba(0, 0, 0, 0)', `offered ${offered}, controls ${r(controls)}, clear ${r(clear)}`);
+        res.check(`${tag}: the touch controls offer the transparent fixed 19-control RTS keyboard`,
+            offered && controls === 19 && clear === 'rgba(0, 0, 0, 0)', `offered ${offered}, controls ${r(controls)}, clear ${r(clear)}`);
         res.check(`${tag}: touches outside the fixed controls still reach the stream`,
             through === 'none', through);
         await page.setViewportSize({ width: 720, height: 1280 });
@@ -753,6 +753,64 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                 held === true && released === false && activeCells === 1, r({ held, released, activeCells }));
         }
 
+        const wheel = await point('mouse-wheel');
+        if (wheel === null) {
+            res.check(`${tag}: the wheel key is on screen`, false);
+        } else {
+            await js(page, `(() => {
+              const input = window.webrtcInput;
+              window.__rtsWheel = { calls: 0, directions: [], magnitude: 0 };
+              const original = input._triggerMouseWheel.bind(input);
+              input._triggerMouseWheel = (direction, magnitude) => {
+                window.__rtsWheel.calls++;
+                window.__rtsWheel.directions.push(direction);
+                window.__rtsWheel.magnitude = magnitude;
+                return original(direction, magnitude);
+              };
+            })()`);
+            await f.down([1, wheel[0], wheel[1]]);
+            await sleep(120);
+            const plain = await js(page, '({ calls: window.__rtsWheel.calls, mask: window.webrtcInput.buttonMask })');
+            await f.up(1);
+            await sleep(80);
+            const afterPlain = await js(page, `({
+                calls: window.__rtsWheel.calls, mask: window.webrtcInput.buttonMask,
+                catcher: !!document.querySelector('.rts-keyboard-wheel-catcher'),
+            })`);
+            res.check(`${tag}: a plain press of the wheel key leaves the button mask and scroll count untouched`,
+                field(plain, 'calls') === 0 && field(plain, 'mask') === 0 && field(afterPlain, 'calls') === 0 &&
+                field(afterPlain, 'mask') === 0 && field(afterPlain, 'catcher') === false, r({ plain, afterPlain }));
+
+            await f.down([1, wheel[0], wheel[1]]);
+            await sleep(80);
+            const catcher = await js(page, '!!document.querySelector(".rts-keyboard-wheel-catcher")');
+            await f.down([2, 640, 280]);
+            await sleep(30);
+            await f.move([2, 640, 180]);
+            await sleep(30);
+            await f.move([2, 640, 80]);
+            await sleep(80);
+            const scrolled = await js(page, `({
+                calls: window.__rtsWheel.calls,
+                up: window.__rtsWheel.directions.length > 0 &&
+                    window.__rtsWheel.directions.every((direction) => direction === 'up'),
+                mask: window.webrtcInput.buttonMask,
+            })`);
+            await f.up(2);
+            await f.up(1);
+            await sleep(80);
+            const afterScroll = await js(page, `({
+                mask: window.webrtcInput.buttonMask,
+                held: !!document.querySelector('[data-rts-control="mouse-wheel"].is-active'),
+                catcher: !!document.querySelector('.rts-keyboard-wheel-catcher'),
+            })`);
+            res.check(`${tag}: holding the wheel key and swiping another finger scrolls without pressing a button`,
+                catcher === true && field(scrolled, 'calls') !== 0 && field(scrolled, 'up') === true &&
+                field(scrolled, 'mask') === 0 && field(afterScroll, 'mask') === 0 &&
+                field(afterScroll, 'held') === false && field(afterScroll, 'catcher') === false,
+                r({ catcher, scrolled, afterScroll }));
+        }
+
         const mode = await point('mode-toggle');
         if (mode === null) {
             res.check(`${tag}: the mode switch is on screen`, false);
@@ -769,17 +827,22 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
             const after = await js(page, 'window.webrtcInput ? window.webrtcInput._trackpadMode : null');
             res.check(`${tag}: tapping the mode switch toggles touch and trackpad`,
                 typeof before === 'boolean' && after === !before, r({ before, after }));
-            await f.down([1, mode[0], mode[1]]);
-            await sleep(800);
-            const wasd = await js(page, '(() => { const el = document.querySelector(\'[data-rts-control="up"]\'); return el ? el.textContent : null; })()');
-            await f.up(1);
-            await sleep(200);
-            const unchanged = await js(page, 'window.webrtcInput ? window.webrtcInput._trackpadMode : null');
-            res.check(`${tag}: holding the mode switch 750 ms switches arrows to WASD without toggling the mode`,
-                wasd === 'W' && unchanged === after, r({ wasd, unchanged }));
-
             await page.mouse.dblclick(mode[0], mode[1]);
             await sleep(250);
+            const doubled = await js(page, `(() => ({
+                overlay: !!document.querySelector('.rts-keyboard'),
+                restore: !!document.querySelector('.rts-keyboard-restore'),
+                up: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
+                mode: window.webrtcInput ? window.webrtcInput._trackpadMode : null,
+            }))()`);
+            res.check(`${tag}: double-clicking the mode switch switches arrows to WASD without hiding or changing input mode`,
+                field(doubled, 'overlay') === true && field(doubled, 'restore') === false &&
+                field(doubled, 'up') === 'W' && field(doubled, 'mode') === after, r(doubled));
+
+            await f.down([1, mode[0], mode[1]]);
+            await sleep(800);
+            await f.up(1);
+            await sleep(100);
             const geometry = await js(page, `(() => {
               const el = document.querySelector('.rts-keyboard-restore');
               if (!el) return null;
@@ -792,7 +855,7 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
               };
             })()`);
             const geometryValue = (key: string): unknown => field(geometry, key);
-            res.check(`${tag}: double-clicking the mode switch hides the keyboard and shows a transparent lower-left restore button`,
+            res.check(`${tag}: holding the mode switch hides the keyboard and shows a transparent lower-left restore button`,
                 geometry !== null && geometryValue('overlay') === false && geometryValue('left') === 16 &&
                 geometryValue('bottom') === 16 && geometryValue('width') === 36 && geometryValue('height') === 36 &&
                 geometryValue('background') === 'rgba(0, 0, 0, 0)' && geometryValue('border') === 'solid', r(geometry));
@@ -806,11 +869,34 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
             }))()`);
             const restoredValue = (key: string): unknown => field(restored, key);
             res.check(`${tag}: restoring brings the keyboard back with the same mode and WASD selection`,
-                restoredValue('overlay') === 18 && restoredValue('restore') === false && restoredValue('mode') === after &&
+                restoredValue('overlay') === 19 && restoredValue('restore') === false && restoredValue('mode') === after &&
                 restoredValue('wasd') === 'W',
                 r(restored));
 
-            await page.mouse.dblclick(mode[0], mode[1]);
+            const escForSwitch = await point('esc');
+            if (escForSwitch !== null) {
+                await f.down([2, escForSwitch[0], escForSwitch[1]]);
+                await sleep(80);
+                const escHeld = await js(page, '!!(window.webrtcInput && window.webrtcInput._keyDownList && window.webrtcInput._keyDownList.Escape)');
+                await f.down([1, mode[0], mode[1]]);
+                await sleep(80);
+                await f.up(1);
+                await sleep(700);
+                const releasedBySwitch = await js(page, `(() => ({
+                    key: !!(window.webrtcInput && window.webrtcInput._keyDownList && window.webrtcInput._keyDownList.Escape),
+                    active: !!document.querySelector('[data-rts-control="esc"].is-active'),
+                    overlay: !!document.querySelector('.rts-keyboard'),
+                }))()`);
+                await f.up(2);
+                res.check(`${tag}: switching touch and trackpad mode releases an RTS key still held by another finger`,
+                    escHeld === true && field(releasedBySwitch, 'key') === false &&
+                    field(releasedBySwitch, 'active') === false && field(releasedBySwitch, 'overlay') === true,
+                    r({ escHeld, releasedBySwitch }));
+            }
+
+            await f.down([1, mode[0], mode[1]]);
+            await sleep(800);
+            await f.up(1);
             await sleep(150);
             const hiddenAgain = await js(page, '!document.querySelector(".rts-keyboard")');
             const off = await trackpadButton({ client, engine: 'chromium' }, page, 'default', '.rts-keyboard-button');
@@ -823,12 +909,16 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
             }))()`);
             res.check(`${tag}: turning the RTS switch off clears the hidden state and turning it on shows the full keyboard`,
                 hiddenAgain === true && off && restoreGone === true && onAgain &&
-                field(reopened, 'overlay') === 18 && field(reopened, 'restore') === false &&
+                field(reopened, 'overlay') === 19 && field(reopened, 'restore') === false &&
                 field(reopened, 'up') === '↑', r({ hiddenAgain, off, restoreGone, onAgain, reopened }));
         }
 
         const lastMode = await point('mode-toggle');
-        if (lastMode !== null) await page.mouse.dblclick(lastMode[0], lastMode[1]);
+        if (lastMode !== null) {
+            await f.down([1, lastMode[0], lastMode[1]]);
+            await sleep(800);
+            await f.up(1);
+        }
         await sleep(100);
         const hiddenBeforeReload = await js(page, '!document.querySelector(".rts-keyboard") && !!document.querySelector(".rts-keyboard-restore")');
         await page.reload({ waitUntil: 'load' });

@@ -6,16 +6,18 @@
 
 /**
  * The fixed, non-editable Winlator RTS keyboard over the stream: the two
- * circular selectors, the left key cluster and the right mouse/space/enter
- * cluster. It owns no editable state; pointer events are fed to the shared
- * model (`lib/rts-keyboard.ts`) and the resulting keys ride the dashboard's
- * synthetic KeyboardEvent path. Long presses are consumed by non-passive
- * touch handlers and callout/selection rules, so a held key does not raise
- * iOS's text selection or context menu.
+ * circular selectors, the left key cluster, the right mouse/space/enter
+ * cluster and the mode switch below the letters selector. It owns no editable
+ * state; pointer events are fed to the shared model (`lib/rts-keyboard.ts`)
+ * and the resulting keys ride the dashboard's synthetic KeyboardEvent path.
+ * The wheel key's hold captures other pointers on a transparent catcher so
+ * their vertical travel becomes wheel notches. Long presses are consumed by
+ * non-passive touch handlers and callout/selection rules, so a held key does
+ * not raise iOS's text selection or context menu.
  * @module
  */
 import * as React from "react";
-import { Hand, Keyboard, Touchpad } from "lucide-react";
+import { ArrowUpDown, Hand, Keyboard, Touchpad } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
     RTS_KEYBOARD_CONTROLS, RtsKeyboardController, rtsRangeLabel,
@@ -42,6 +44,9 @@ class RtsKeyboardDispatcher {
             key: (descriptor, down) => { this.emitKey(descriptor, down); },
             pointerButton: (button, down) => {
                 window.postMessage({ type: "setRtsPointerButton", value: { button, down } }, window.location.origin);
+            },
+            wheel: (direction, magnitude) => {
+                window.postMessage({ type: "setRtsWheel", value: { direction, magnitude } }, window.location.origin);
             },
             toggleInputMode,
             hideKeyboard,
@@ -159,6 +164,25 @@ function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher 
     React.useEffect(() => dispatcher.subscribe(refresh), [dispatcher, refresh]);
 
     React.useEffect(() => {
+        const onUp = (event: PointerEvent): void => {
+            controller.pointerUp(event.pointerId);
+            controller.wheelGestureUp(event.pointerId);
+            refresh();
+        };
+        const onCancel = (event: PointerEvent): void => {
+            controller.pointerCancel(event.pointerId);
+            controller.wheelGestureUp(event.pointerId);
+            refresh();
+        };
+        window.addEventListener('pointerup', onUp, true);
+        window.addEventListener('pointercancel', onCancel, true);
+        return (): void => {
+            window.removeEventListener('pointerup', onUp, true);
+            window.removeEventListener('pointercancel', onCancel, true);
+        };
+    }, [controller, refresh]);
+
+    React.useEffect(() => {
         const root = rootRef.current;
         if (!root) return undefined;
         const consume = (event: Event): void => {
@@ -197,8 +221,46 @@ function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher 
     });
 
     const ModeIcon = d.trackpad ? Touchpad : Hand;
+    const wheelHeld = controller.isWheelHeld();
+    const wheelHandlers: React.HTMLAttributes<HTMLDivElement> = {
+        onPointerDown: (event: React.PointerEvent<HTMLDivElement>): void => {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.wheelGestureDown(event.pointerId, event.clientY);
+            try {
+                event.currentTarget.setPointerCapture(event.pointerId);
+            } catch {
+                /* The window-level release still ends a pointer the engine will not capture. */
+            }
+        },
+        onPointerMove: (event: React.PointerEvent<HTMLDivElement>): void => {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.wheelGestureMove(event.pointerId, event.clientY);
+        },
+        onPointerUp: (event: React.PointerEvent<HTMLDivElement>): void => {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.wheelGestureUp(event.pointerId);
+        },
+        onPointerCancel: (event: React.PointerEvent<HTMLDivElement>): void => {
+            controller.wheelGestureUp(event.pointerId);
+        },
+        onLostPointerCapture: (event: React.PointerEvent<HTMLDivElement>): void => {
+            controller.wheelGestureUp(event.pointerId);
+        },
+        onContextMenu: (event: React.MouseEvent<HTMLDivElement>): void => {
+            event.preventDefault();
+            event.stopPropagation();
+        },
+        onDragStart: (event: React.DragEvent<HTMLDivElement>): void => {
+            event.preventDefault();
+            event.stopPropagation();
+        },
+    };
     return (
         <div className="rts-keyboard" ref={rootRef} role="group" aria-label={t('rtsKeyboardTitle')}>
+            {wheelHeld && <div className="rts-keyboard-wheel-catcher" {...wheelHandlers} />}
             {RTS_KEYBOARD_CONTROLS.map((control) => {
                 const handlers = controlHandlers(control, controller, refresh);
                 const style = controlStyle(control);
@@ -221,6 +283,16 @@ function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher 
                         <div key={control.id} className="rts-keyboard-control rts-keyboard-range" data-rts-control={control.id}
                             style={style} aria-label={control.label} {...handlers}>
                             {cells}
+                        </div>
+                    );
+                }
+                if (control.kind === 'wheel') {
+                    return (
+                        <div key={control.id}
+                            className={`rts-keyboard-control${active ? ' is-active' : ''}`}
+                            data-rts-control={control.id} style={style} role="button"
+                            aria-label={t('rtsWheelButtonTitle')} {...handlers}>
+                            <ArrowUpDown className="size-4" />
                         </div>
                     );
                 }
@@ -248,7 +320,7 @@ function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher 
 
 /**
  * The RTS keyboard while its toggle is on: the overlay, or its in-memory
- * restore button after a double click on the mode button. The controller stays
+ * restore button after holding the mode button. The controller stays
  * mounted across that hide so the WASD selection survives, while releasing
  * every input and pending press the overlay held.
  */
@@ -263,6 +335,10 @@ function RtsKeyboardActive() {
     React.useEffect(() => {
         if (!visible) dispatcher.reset();
     }, [dispatcher, visible]);
+
+    React.useEffect(() => {
+        dispatcher.reset();
+    }, [dispatcher, d.trackpad]);
 
     if (!landscape) return null;
     if (visible) return <RtsKeyboardSurface dispatcher={dispatcher} />;

@@ -13,10 +13,13 @@
  * views. Buttons press on contact and release on lift, and a finger that
  * slides off a button keeps holding it, as Winlator does. A range selector
  * pages through its values without sending them; a tap or a held value sends
- * a key, while scrolling sends nothing.
+ * a key, while scrolling sends nothing. The wheel button sends nothing by
+ * itself: while held, another finger's vertical travel on the overlay is sent
+ * as wheel notches. The mode button toggles touch/trackpad mode on a tap,
+ * arrows/WASD on a double tap, and hides the keyboard on a hold.
  */
 
-import { LONG_PRESS_MS, TRACKPAD_TAP_HOLD_MS } from './input.ts';
+import { LONG_PRESS_MS, TOUCH_SCROLL_NOTCH_PX, TRACKPAD_TAP_HOLD_MS } from './input.ts';
 
 /** One key event the controller asks the dashboard to dispatch. */
 export interface RtsKeyDescriptor {
@@ -50,6 +53,11 @@ export interface RtsKeyboardPointerControl extends RtsKeyboardControlBase {
     button: number;
 }
 
+/** A fixed scroll-wheel key, which sends notches from another finger's swipe while held. */
+export interface RtsKeyboardWheelControl extends RtsKeyboardControlBase {
+    kind: 'wheel';
+}
+
 /** A fixed circular range selector. */
 export interface RtsKeyboardRangeControl extends RtsKeyboardControlBase {
     kind: 'range';
@@ -64,7 +72,8 @@ export interface RtsKeyboardActionControl extends RtsKeyboardControlBase {
 }
 
 /** One fixed control of the RTS layout. */
-export type RtsKeyboardControl = RtsKeyboardKeyControl | RtsKeyboardPointerControl | RtsKeyboardRangeControl | RtsKeyboardActionControl;
+export type RtsKeyboardControl = RtsKeyboardKeyControl | RtsKeyboardPointerControl | RtsKeyboardWheelControl |
+    RtsKeyboardRangeControl | RtsKeyboardActionControl;
 
 /** A selector's current display window. */
 export interface RtsRangeView {
@@ -82,6 +91,7 @@ export interface RtsRangeView {
 export interface RtsKeyboardHost {
     key(descriptor: RtsKeyDescriptor, down: boolean): void;
     pointerButton(button: number, down: boolean): void;
+    wheel(direction: 'up' | 'down', magnitude: number): void;
     toggleInputMode(): void;
     hideKeyboard(): void;
     changed(): void;
@@ -106,7 +116,19 @@ export const RTS_KEYBOARD_TIMINGS: RtsKeyboardTimings = {
     tapHoldMs: TRACKPAD_TAP_HOLD_MS,
 };
 
-/** The fixed Winlator RTS layout (v11 controls-1.icp). */
+/** The center of the right-hand button column, which the mode button aligns with. */
+const RIGHT_COLUMN_X = 0.9309640526771545;
+
+/**
+ * The mode button's center: one lower-row gap (2.5vw on the layout's 16:9
+ * basis) below the letters selector, in the right-hand column.
+ */
+const MODE_BUTTON_Y = 0.2133333275;
+
+/** The id of the scroll-wheel control. */
+const WHEEL_CONTROL_ID = 'mouse-wheel';
+
+/** The fixed Winlator RTS layout (v11 controls-1.icp), with the mode button below the letters selector. */
 export const RTS_KEYBOARD_CONTROLS: readonly RtsKeyboardControl[] = [
     { id: 'esc', kind: 'key', label: 'Esc', x: 0.06862745434045792, y: 0.35555556416511536, width: 5, height: 5,
         descriptor: { key: 'Escape', code: 'Escape' } },
@@ -130,7 +152,7 @@ export const RTS_KEYBOARD_CONTROLS: readonly RtsKeyboardControl[] = [
         descriptor: { key: 'Alt', code: 'AltLeft', modifier: 'Alt' } },
     { id: 'mouse-middle', kind: 'pointer', label: 'MMB', button: 1, x: 0.8721405267715454, y: 0.6222222447395325,
         width: 5, height: 5 },
-    { id: 'mode-toggle', kind: 'action', action: 'mode-toggle', label: 'Mode', x: 0.9309640526771545,
+    { id: WHEEL_CONTROL_ID, kind: 'wheel', label: 'Wheel', x: RIGHT_COLUMN_X,
         y: 0.6222222447395325, width: 5, height: 5 },
     { id: 'mouse-right', kind: 'pointer', label: 'RMB', button: 2, x: 0.8721405267715454, y: 0.7555555701255798,
         width: 5, height: 5 },
@@ -144,6 +166,8 @@ export const RTS_KEYBOARD_CONTROLS: readonly RtsKeyboardControl[] = [
         x: 0.1568627506494522, y: 0.08888889104127884, width: 24, height: 4 },
     { id: 'letters', kind: 'range', label: 'A-Z', range: 'letters', visible: 6,
         x: 0.843137264251709, y: 0.08888889104127884, width: 24, height: 4 },
+    { id: 'mode-toggle', kind: 'action', action: 'mode-toggle', label: 'Mode', x: RIGHT_COLUMN_X,
+        y: MODE_BUTTON_Y, width: 5, height: 5 },
 ];
 
 /** The number of values a range selector pages through. */
@@ -204,6 +228,12 @@ interface PointerControlPointer {
     button: number;
 }
 
+/** One pointer's ownership of the scroll-wheel key. */
+interface WheelControlPointer {
+    kind: 'wheel';
+    controlId: string;
+}
+
 /** One pointer's ownership of a selector. */
 interface RangePointer {
     kind: 'range';
@@ -236,7 +266,7 @@ interface PendingModeTap {
 }
 
 /** A pointer's current ownership. */
-type KeyboardPointer = KeyPointer | PointerControlPointer | RangePointer | ActionPointer;
+type KeyboardPointer = KeyPointer | PointerControlPointer | WheelControlPointer | RangePointer | ActionPointer;
 
 /** A selector's persistent scroll offset and pending tap release. */
 interface RangeState {
@@ -256,8 +286,12 @@ export class RtsKeyboardController {
     private readonly owners = new Map<string, number>();
     private readonly pointers = new Map<number, KeyboardPointer>();
     private readonly ranges = new Map<string, RangeState>();
+    /** The pointers scrolling while the wheel key is held, by pointer id, their last client Y. */
+    private readonly wheelPointers = new Map<number, number>();
     private wasd = false;
     private pendingModeTap: PendingModeTap | null = null;
+    /** Vertical finger travel not yet sent as a wheel notch, positive upward. */
+    private wheelCarry = 0;
 
     /**
      * @param host Receives the key and pointer-button events.
@@ -297,6 +331,56 @@ export class RtsKeyboardController {
     }
 
     /**
+     * Whether the scroll-wheel key currently holds a pointer.
+     * @returns
+     */
+    isWheelHeld(): boolean {
+        return this.owners.has(WHEEL_CONTROL_ID);
+    }
+
+    /**
+     * Starts one scrolling pointer while the wheel key is held. Pointers the
+     * dashboard hands in are tracked by their client Y; adding one re-baselines
+     * the centroid without producing travel.
+     * @param pointerId The browser pointer id.
+     * @param y The pointer's client Y in pixels.
+     */
+    wheelGestureDown(pointerId: number, y: number): void {
+        if (!this.isWheelHeld() || this.wheelPointers.has(pointerId)) return;
+        this.wheelPointers.set(pointerId, y);
+    }
+
+    /**
+     * Moves one scrolling pointer, sending the whole wheel notches its
+     * centroid's vertical travel carries. Upward travel scrolls up; the
+     * fraction of a notch is carried to the next move.
+     * @param pointerId
+     * @param y The pointer's client Y in pixels.
+     */
+    wheelGestureMove(pointerId: number, y: number): void {
+        if (!this.isWheelHeld()) return;
+        const previous = this.wheelPointers.get(pointerId);
+        if (previous === undefined) return;
+        const before = this.wheelCentroid();
+        this.wheelPointers.set(pointerId, y);
+        const travel = before - this.wheelCentroid();
+        const carry = this.wheelCarry + travel;
+        const notches = Math.trunc(carry / TOUCH_SCROLL_NOTCH_PX);
+        this.wheelCarry = carry - notches * TOUCH_SCROLL_NOTCH_PX;
+        if (notches !== 0) this.host.wheel(notches > 0 ? 'up' : 'down', Math.abs(notches));
+    }
+
+    /**
+     * Lifts one scrolling pointer. The wheel carry resets once no scrolling
+     * pointer remains.
+     * @param pointerId
+     */
+    wheelGestureUp(pointerId: number): void {
+        if (!this.wheelPointers.delete(pointerId)) return;
+        if (this.wheelPointers.size === 0) this.wheelCarry = 0;
+    }
+
+    /**
      * The value index under a selector's pointer, or null when no pointer owns
      * it. The dashboard highlights only this cell.
      * @param controlId
@@ -316,8 +400,8 @@ export class RtsKeyboardController {
     }
 
     /**
-     * Starts one control press. A control already owned, or a pointer already
-     * down, is refused.
+     * Starts one control press. A control already owned is refused; a pointer
+     * id still tracked from a release that never arrived is first forgotten.
      * @param pointerId The browser pointer id.
      * @param controlId The fixed control's id.
      * @param x The pointer's local X in the control, in pixels.
@@ -326,6 +410,7 @@ export class RtsKeyboardController {
      */
     pointerDown(pointerId: number, controlId: string, x: number, width: number): boolean {
         const control = this.controls.get(controlId);
+        if (this.pointers.has(pointerId)) this.forgetPointer(pointerId);
         if (!control || this.owners.has(controlId) || this.pointers.has(pointerId)) return false;
         if (control.kind === 'key') {
             const descriptor = this.descriptorFor(control);
@@ -340,6 +425,11 @@ export class RtsKeyboardController {
             this.host.pointerButton(control.button, true);
             return true;
         }
+        if (control.kind === 'wheel') {
+            this.owners.set(controlId, pointerId);
+            this.pointers.set(pointerId, { kind: 'wheel', controlId });
+            return true;
+        }
         if (control.kind === 'action') {
             this.owners.set(controlId, pointerId);
             const pointer: ActionPointer = { kind: 'action', controlId, longFired: false, timer: null, pair: null };
@@ -347,13 +437,10 @@ export class RtsKeyboardController {
                 if (this.pointers.get(pointerId) !== pointer) return;
                 pointer.timer = null;
                 pointer.longFired = true;
-                if (pointer.pair !== null) {
-                    const pair = pointer.pair;
-                    pointer.pair = null;
-                    this.commitPendingModeTap(pair);
-                }
-                this.wasd = !this.wasd;
-                this.host.changed();
+                const pair = pointer.pair;
+                pointer.pair = null;
+                if (pair !== null) this.commitPendingModeTap(pair);
+                this.hideKeyboard();
             }, this.timings.longPressMs);
             const pending = this.pendingModeTap;
             if (pending !== null && pending.second === null) {
@@ -437,6 +524,10 @@ export class RtsKeyboardController {
             this.host.pointerButton(pointer.button, false);
             return;
         }
+        if (pointer.kind === 'wheel') {
+            this.clearWheelGesture();
+            return;
+        }
         if (pointer.kind === 'action') {
             if (pointer.timer !== null) {
                 clearTimeout(pointer.timer);
@@ -451,8 +542,8 @@ export class RtsKeyboardController {
             if (pointer.longFired) return;
             if (pair !== null) {
                 this.discardPendingModeTap(pair);
-                this.host.hideKeyboard();
-                this.reset();
+                this.wasd = !this.wasd;
+                this.host.changed();
                 return;
             }
             this.queueModeToggle();
@@ -514,6 +605,8 @@ export class RtsKeyboardController {
                 this.host.key(pointer.descriptor, false);
             } else if (pointer.kind === 'pointer') {
                 this.host.pointerButton(pointer.button, false);
+            } else if (pointer.kind === 'wheel') {
+                // Holding the wheel sends nothing of its own.
             } else if (pointer.kind === 'action') {
                 if (pointer.timer !== null) clearTimeout(pointer.timer);
             } else {
@@ -523,6 +616,7 @@ export class RtsKeyboardController {
         }
         this.pointers.clear();
         this.owners.clear();
+        this.clearWheelGesture();
         for (const state of this.ranges.values()) {
             if (!state.tapRelease) continue;
             if (state.tapRelease.timer !== null) clearTimeout(state.tapRelease.timer);
@@ -558,6 +652,56 @@ export class RtsKeyboardController {
             pending.timer = null;
         }
         pending.second = null;
+    }
+
+    /** Hides the keyboard and releases everything the model holds. */
+    private hideKeyboard(): void {
+        this.host.hideKeyboard();
+        this.reset();
+    }
+
+    /** Forgets one pointer whose release was lost, releasing what it held without firing a mode tap. */
+    private forgetPointer(pointerId: number): void {
+        const pointer = this.pointers.get(pointerId);
+        if (!pointer) return;
+        this.owners.delete(pointer.controlId);
+        this.pointers.delete(pointerId);
+        if (pointer.kind === 'key') {
+            this.host.key(pointer.descriptor, false);
+            return;
+        }
+        if (pointer.kind === 'pointer') {
+            this.host.pointerButton(pointer.button, false);
+            return;
+        }
+        if (pointer.kind === 'wheel') {
+            this.clearWheelGesture();
+            return;
+        }
+        if (pointer.kind === 'action') {
+            if (pointer.timer !== null) clearTimeout(pointer.timer);
+            if (pointer.pair !== null) {
+                const pair = pointer.pair;
+                pointer.pair = null;
+                this.discardPendingModeTap(pair);
+            }
+            return;
+        }
+        if (pointer.timer !== null) clearTimeout(pointer.timer);
+        if (pointer.held) this.host.key(pointer.descriptor, false);
+    }
+
+    /** Cancels every scrolling pointer and the carried fraction of a notch. */
+    private clearWheelGesture(): void {
+        this.wheelPointers.clear();
+        this.wheelCarry = 0;
+    }
+
+    /** The average client Y of the pointers scrolling while the wheel key is held. */
+    private wheelCentroid(): number {
+        let total = 0;
+        for (const y of this.wheelPointers.values()) total += y;
+        return this.wheelPointers.size > 0 ? total / this.wheelPointers.size : 0;
     }
 
     private descriptorFor(control: RtsKeyboardKeyControl): RtsKeyDescriptor {

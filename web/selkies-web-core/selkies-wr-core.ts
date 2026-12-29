@@ -2418,6 +2418,14 @@ export default function webrtc(): {initialize: () => void, cleanup: () => void} 
 					input?.setPointerButton(message.value.button, message.value.down);
 				}
 				break;
+			case 'setRtsWheel': {
+				const value = message.value;
+				if (isRecord(value) && (value.direction === 'up' || value.direction === 'down') &&
+					typeof value.magnitude === 'number' && Number.isFinite(value.magnitude) && value.magnitude >= 1) {
+					input?.setRtsWheel(value.direction, value.magnitude);
+				}
+				break;
+			}
 			case 'setGamepadRumble':
 				if (typeof message.value === 'boolean') {
 					gamepadRumble = message.value;
