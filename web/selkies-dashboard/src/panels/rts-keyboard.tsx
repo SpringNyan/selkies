@@ -17,7 +17,7 @@
  * @module
  */
 import * as React from "react";
-import { ArrowUpDown, Hand, Keyboard, Touchpad } from "lucide-react";
+import { ChevronsUpDown, KeyboardMusic, Pointer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
     RTS_KEYBOARD_CONTROLS, RtsKeyboardController, rtsRangeLabel,
@@ -157,7 +157,6 @@ function controlHandlers(
 function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher }) {
     const [, refresh] = React.useReducer((value: number): number => value + 1, 0);
     const rootRef = React.useRef<HTMLDivElement | null>(null);
-    const d = useDashboard();
     const controller = dispatcher.controller;
     const releaseAll = React.useCallback((): void => dispatcher.reset(), [dispatcher]);
 
@@ -220,7 +219,6 @@ function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher 
         height: `${control.height}vw`,
     });
 
-    const ModeIcon = d.trackpad ? Touchpad : Hand;
     const wheelHeld = controller.isWheelHeld();
     const wheelHandlers: React.HTMLAttributes<HTMLDivElement> = {
         onPointerDown: (event: React.PointerEvent<HTMLDivElement>): void => {
@@ -292,7 +290,7 @@ function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher 
                             className={`rts-keyboard-control${active ? ' is-active' : ''}`}
                             data-rts-control={control.id} style={style} role="button"
                             aria-label={t('rtsWheelButtonTitle')} {...handlers}>
-                            <ArrowUpDown className="size-4" />
+                            <ChevronsUpDown className="size-4" />
                         </div>
                     );
                 }
@@ -302,7 +300,7 @@ function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher 
                             className={`rts-keyboard-control${active ? ' is-active' : ''}`}
                             data-rts-control={control.id} style={style} role="button"
                             aria-label={t('rtsModeButtonTitle')} {...handlers}>
-                            <ModeIcon className="size-4" />
+                            <Pointer className="size-4" />
                         </div>
                     );
                 }
@@ -348,7 +346,7 @@ function RtsKeyboardActive() {
             style={{ left: RESTORE_BUTTON_INSET, bottom: RESTORE_BUTTON_INSET }}
             aria-label={t('rtsKeyboardTitle')} title={t('rtsKeyboardTitle')}
             onClick={() => setHidden(false)}>
-            <Keyboard className="size-4" />
+            <KeyboardMusic className="size-4" />
         </Button>
     );
 }

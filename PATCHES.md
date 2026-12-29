@@ -19,6 +19,7 @@
 
 - 新增本地存储键 `rts_keyboard`，默认关闭，由 dashboard 持有并持久化。
 - Dashboard 状态：`rtsKeyboard`、`toggleRtsKeyboard`；工具栏/sidebar 中新增 `.rts-keyboard-button`，显示 “RTS Keyboard / RTS 键盘”。
+- `.rts-keyboard-button` 使用 `KeyboardMusic` 图标。
 - `App.tsx` 始终挂载 `<RtsKeyboard />`，由开关决定是否渲染覆盖层。
 - 新增文件：
   - `web/selkies-web-core/lib/rts-keyboard.ts`：固定布局、命中、选择器、模式按钮和按键模型。
@@ -54,7 +55,7 @@
 - `MMB` 发送鼠标中键（按钮 1），`RMB` 发送鼠标右键（按钮 2）。通过 dashboard 的 `setRtsPointerButton` 消息调用 `Input.setPointerButton`，不新增 wire 协议。
 - `Input.setPointerButton` 直接更新按钮位，并按当前模式调用 `_sendRtsPointerState`：trackpad mode 发送 `m2,0,0,mask,0`，直接触摸发送当前绝对指针状态（指针锁定时为相对零位移）。
 - 取消、指针丢失捕获、窗口失焦、页面隐藏、卸载或关闭开关时释放所有 RTS 键、鼠标键和计时。
-- 滚轮键单独点击不发送任何输入；按住后由另一根手指在空白区域上下划动发送滚轮刻度。刻度距离与普通触摸滚动共用 `TOUCH_SCROLL_NOTCH_PX`（50px），余量跨移动保留；上划发送 wheel up，下划发送 wheel down。通过 `setRtsWheel` 消息调用 `Input.setRtsWheel`，不改变 `buttonMask`，不新增 wire 协议。
+- 滚轮键使用 `ChevronsUpDown` 图标。单独点击不发送任何输入；按住后由另一根手指在空白区域上下划动发送滚轮刻度。刻度距离与普通触摸滚动共用 `TOUCH_SCROLL_NOTCH_PX`（50px），余量跨移动保留；上划发送 wheel up，下划发送 wheel down。通过 `setRtsWheel` 消息调用 `Input.setRtsWheel`，不改变 `buttonMask`，不新增 wire 协议。
 
 ### 模式切换时的释放与丢失抬起兜底
 
@@ -93,7 +94,7 @@
 ### 模式切换按钮
 
 - 点击：短按后等待轻触保持窗口，窗口内没有第二次按压时切换当前触摸 / 触控板模式，调用 dashboard 现有的 `toggleTrackpad`，沿用既有 `touchinput:touch` / `touchinput:trackpad` 路径。
-- 图标：触控板模式显示 `Touchpad`，直接触摸模式显示 `Hand`。
+- 图标：触摸和触控板模式都显示 `Pointer`。
 - 双击：沿用输入层轻触保持的 `TRACKPAD_TAP_HOLD_MS`（180ms）窗口。第一次短按先等待该窗口，窗口内第二次按压开始并短按抬起时切换左侧方向键为 WASD（或切回方向键），不切换触摸 / 触控板模式、不收起键盘。
 - 长按：到达 `LONG_PRESS_MS`（750ms）时**立即**收起键盘，释放所有正按住的键、鼠标键和计时；第二次按压变为长按或被取消时不算双击，第一次单击照常切换模式。
 - 未到 750ms 就抬起视为点击，只切换触摸 / 触控板模式。
@@ -107,7 +108,7 @@
 
 ### 收起和恢复
 
-- 按住模式按钮收起后 RTS 键盘控件消失，只保留左下角恢复按钮。恢复按钮透明、带 RTS 控件的描边，使用与浮动屏幕键盘按钮相同的图标按钮尺寸和 16px 边距，位置左右对称；点击后恢复键盘，输入模式和 WASD 选择保持不变。
+- 按住模式按钮收起后 RTS 键盘控件消失，只保留左下角恢复按钮。恢复按钮使用 `KeyboardMusic` 图标，透明、带 RTS 控件的描边，使用与浮动屏幕键盘按钮相同的图标按钮尺寸和 16px 边距，位置左右对称；点击后恢复键盘，输入模式和 WASD 选择保持不变。
 - “已收起”只存在于 dashboard 组件内存，刷新页面后丢失，也不改变 RTS 总开关。开关为开时显示完整键盘；关闭 RTS 开关再打开也从完整键盘开始。
 - 恢复按钮只在横屏显示。
 - 恢复按钮边距与浮动屏幕键盘按钮默认的 16px 边距一致。
@@ -120,6 +121,7 @@
 
 - 新增本地存储键 `rts_gestures`，默认关闭，由 core 持久化。
 - Dashboard 状态：`rtsGestures`、`toggleRtsGestures`；sidebar 触控开关列表新增 `.rts-gestures-button`，标题键 `rtsGesturesTitle`（所有 locale），发送 `setRtsGestureMode` 消息。
+- `.rts-gestures-button` 使用 `MousePointerClick` 图标。
 - `selkies-ws-core.ts`、`selkies-wr-core.ts` 读取并在创建输入实例时应用 `rts_gestures`；消息 `setRtsGestureMode` 保存并调用 `Input.setRtsGestureMode`。
 - `Input.setRtsGestureMode` 切换开关时调用既有 `_resetPointerState()`，清掉触摸状态和按住的按钮。
 - 新增文件 `web/selkies-web-core/lib/rts-gestures.ts`；`input.ts` 只增加 RTS 字段、构造接线、入口钩子、接管方法和重置清理，原版触摸/触控板处理器主体不搬移、不拆分、不重写。

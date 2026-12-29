@@ -757,6 +757,12 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
         if (wheel === null) {
             res.check(`${tag}: the wheel key is on screen`, false);
         } else {
+            const wheelIcon = await js(page, `(() => {
+                const el = document.querySelector('[data-rts-control="mouse-wheel"] svg');
+                return el ? el.getAttribute('class') : '';
+            })()`);
+            res.check(`${tag}: the wheel key uses the chevrons up/down icon`,
+                typeof wheelIcon === 'string' && wheelIcon.includes('lucide-chevrons-up-down'), r(wheelIcon));
             await js(page, `(() => {
               const input = window.webrtcInput;
               window.__rtsWheel = { calls: 0, directions: [], magnitude: 0 };
@@ -817,9 +823,9 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
         } else {
             const before = await js(page, 'window.webrtcInput ? window.webrtcInput._trackpadMode : null');
             const icon = await js(page, '(() => { const el = document.querySelector(\'[data-rts-control="mode-toggle"] svg\'); return el ? el.getAttribute("class") : ""; })()');
-            const iconName = before === true ? 'lucide-touchpad' : 'lucide-hand';
-            res.check(`${tag}: the mode switch uses a hand for direct touch and never a pointer`,
-                typeof icon === 'string' && icon.includes(iconName) && !icon.includes('mouse-pointer'), r(icon));
+            res.check(`${tag}: the mode switch uses the pointer icon in touch and trackpad mode`,
+                typeof icon === 'string' && icon.includes('lucide-pointer') &&
+                !icon.includes('hand') && !icon.includes('touchpad'), r(icon));
             await f.down([1, mode[0], mode[1]]);
             await sleep(80);
             await f.up(1);
@@ -855,10 +861,16 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
               };
             })()`);
             const geometryValue = (key: string): unknown => field(geometry, key);
+            const restoreIcon = await js(page, `(() => {
+                const el = document.querySelector('.rts-keyboard-restore svg');
+                return el ? el.getAttribute('class') : '';
+            })()`);
             res.check(`${tag}: holding the mode switch hides the keyboard and shows a transparent lower-left restore button`,
                 geometry !== null && geometryValue('overlay') === false && geometryValue('left') === 16 &&
                 geometryValue('bottom') === 16 && geometryValue('width') === 36 && geometryValue('height') === 36 &&
-                geometryValue('background') === 'rgba(0, 0, 0, 0)' && geometryValue('border') === 'solid', r(geometry));
+                geometryValue('background') === 'rgba(0, 0, 0, 0)' && geometryValue('border') === 'solid' &&
+                typeof restoreIcon === 'string' && restoreIcon.includes('lucide-keyboard-music'),
+                r({ geometry, restoreIcon }));
             await page.locator('.rts-keyboard-restore').click();
             await sleep(100);
             const restored = await js(page, `(() => ({

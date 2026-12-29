@@ -17,7 +17,7 @@
  * @module
  */
 import * as React from "react";
-import { Crosshair, Gamepad2, Gauge, Hand, KeyRound, Keyboard, Maximize, MousePointer2, Touchpad } from "lucide-react";
+import { Crosshair, Gamepad2, Gauge, Hand, Keyboard, KeyboardMusic, Maximize, MousePointerClick, Touchpad } from "lucide-react";
 import { STREAMS, type StreamSpec } from "@/panels/catalog";
 import { useDashboard } from "@/state/dashboard";
 import { getPrefixedKey, onCoreMessage } from "@/utils";
@@ -93,11 +93,11 @@ export function useActions(): Actions {
     } : null,
     rtsGestures: touch ? {
       className: "rts-gestures-button", label: t("rtsGesturesTitle"), title: t("rtsGesturesTitle"),
-      icon: MousePointer2, active: d.rtsGestures, run: d.toggleRtsGestures,
+      icon: MousePointerClick, active: d.rtsGestures, run: d.toggleRtsGestures,
     } : null,
     rtsKeyboard: touch ? {
       className: "rts-keyboard-button", label: t("rtsKeyboardTitle"), title: t("rtsKeyboardTitle"),
-      icon: KeyRound, active: d.rtsKeyboard, run: d.toggleRtsKeyboard,
+      icon: KeyboardMusic, active: d.rtsKeyboard, run: d.toggleRtsKeyboard,
     } : null,
     keyboardButton: touch && r.keyboardButton ? {
       className: "keyboard-toggle-button", label: t("keyboardButtonToggleTitle"), title: t("keyboardButtonToggleTitle"),
