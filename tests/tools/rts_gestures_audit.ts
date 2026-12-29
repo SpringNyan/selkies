@@ -210,6 +210,50 @@ function movingWithButton(sent: Sent, bit: number): boolean {
     const b = touch(2, 500, 300);
     fire(input, 'touchstart', [a], [a]);
     fire(input, 'touchstart', [b], [a, b]);
+    advance(100);
+    fire(input, 'touchend', [b], [a]);
+    advance(40);
+    fire(input, 'touchend', [a], []);
+    advance(20);
+    const right = transitions(sent, 4);
+    const midpoint = sent.some(([, msg]) => {
+        const p = msg.split(',');
+        return p[0] === 'm' && p[1] === '450' && p[2] === '300' && (Number(p[3]) & 4) !== 0;
+    });
+    check('direct: a two-finger tap lifted one finger at a time clicks right at the midpoint',
+        right.length === 2 && right[0][1] === 'down' && right[1][1] === 'up' && midpoint,
+        JSON.stringify(sent));
+}
+{
+    const { input, sent } = makeInput();
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    const c = touch(3, 450, 300);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
+    fire(input, 'touchstart', [c], [a, b, c]);
+    advance(80);
+    fire(input, 'touchend', [c], [a, b]);
+    advance(20);
+    fire(input, 'touchend', [b], [a]);
+    advance(20);
+    fire(input, 'touchend', [a], []);
+    advance(20);
+    const middle = transitions(sent, 2);
+    const midpoint = sent.some(([, msg]) => {
+        const p = msg.split(',');
+        return p[0] === 'm' && p[1] === '450' && p[2] === '300' && (Number(p[3]) & 2) !== 0;
+    });
+    check('direct: a three-finger tap lifted one finger at a time clicks middle at the midpoint',
+        middle.length === 2 && middle[0][1] === 'down' && middle[1][1] === 'up' && midpoint,
+        JSON.stringify(sent));
+}
+{
+    const { input, sent } = makeInput();
+    const a = touch(1, 400, 300);
+    const b = touch(2, 500, 300);
+    fire(input, 'touchstart', [a], [a]);
+    fire(input, 'touchstart', [b], [a, b]);
     advance(750);
     const a2 = touch(1, 420, 320);
     const b2 = touch(2, 520, 320);
@@ -263,13 +307,17 @@ function movingWithButton(sent: Sent, bit: number): boolean {
     const b2 = touch(2, 530, 300);
     fire(input, 'touchmove', [b2], [b2]);
     const moving = transitions(sent, 4);
+    const dragged = sent.some(([, msg]) => {
+        const p = msg.split(',');
+        return p[0] === 'm' && p[1] === '530' && p[2] === '300' && (Number(p[3]) & 4) !== 0;
+    });
     fire(input, 'touchend', [b2], []);
     advance(20);
     const right = transitions(sent, 4);
     check('direct: a two-finger tap with one finger lifted drags right when the rest moves',
         moving.length === 1 && moving[0][1] === 'down' &&
-        right.length === 2 && right[1][1] === 'up' && movingWithButton(sent, 4),
-        JSON.stringify(right));
+        right.length === 2 && right[1][1] === 'up' && movingWithButton(sent, 4) && dragged,
+        JSON.stringify({ right, sent }));
 }
 
 // --- direct touch: drag button stays locked through finger changes -------

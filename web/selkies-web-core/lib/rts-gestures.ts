@@ -111,6 +111,8 @@ interface RtsGesture {
     fromTapHold: boolean;
     /** Whether every contact still satisfies the tap test of a waiting multi-finger tap. */
     tapValid: boolean;
+    /** The midpoint of the contacts when a multi-finger tap began waiting for its fingers to lift. */
+    tapPoint: Point | null;
     /** Trackpad relative movement state while dragging. */
     moveTouch: RtsTrackpadMoveTouch | null;
     /** Event time of the last event on this gesture. */
@@ -445,7 +447,7 @@ export class RtsGestureController {
                 if (contact && !this.tapEligible(contact, event.timeStamp)) valid = false;
             }
             gesture.tapValid = valid;
-            const point = this.centroid();
+            const point = gesture.tapPoint ?? this.centroid();
             this.removeChanged(event);
             if (this.contacts.size === 0) this.finishTapWait(gesture, point);
             return;
@@ -469,14 +471,14 @@ export class RtsGestureController {
             this.gesture = {
                 mode: this.mode, phase: 'inert', count, buttonBit: 0, ownedBit: 0,
                 holdTimer: null, dragMoved: false, fromTapHold: false, tapValid: false,
-                moveTouch: null, lastTime: eventTime, startedAt: eventTime,
+                tapPoint: null, moveTouch: null, lastTime: eventTime, startedAt: eventTime,
             };
             return;
         }
         const gesture: RtsGesture = {
             mode: this.mode, phase: 'candidate', count, buttonBit: bitForCount(count),
             ownedBit: 0, holdTimer: null, dragMoved: false, fromTapHold: false,
-            tapValid: true, moveTouch: null, lastTime: eventTime, startedAt: eventTime,
+            tapValid: true, tapPoint: null, moveTouch: null, lastTime: eventTime, startedAt: eventTime,
         };
         this.gesture = gesture;
         if (count === 2) {
@@ -545,12 +547,14 @@ export class RtsGestureController {
         for (const contact of this.contacts.values()) {
             if (!this.tapEligible(contact, event.timeStamp)) tap = false;
         }
+        const tapPoint = this.centroid();
         this.removeChanged(event);
         if (tap) {
             this.clearHold(gesture);
             this.host.clearTwoFinger();
             gesture.phase = 'tapWait';
             gesture.tapValid = true;
+            gesture.tapPoint = tapPoint;
             return;
         }
         this.clearHold(gesture);
@@ -721,6 +725,7 @@ export class RtsGestureController {
                 buttonBit: hold.bit, ownedBit: hold.owned ? hold.bit : 0,
                 holdTimer: null, dragMoved: false, fromTapHold: true,
                 tapValid: false,
+                tapPoint: null,
                 moveTouch: { lastX: point.x, lastY: point.y, lastT: eventTime, speed: null },
                 lastTime: eventTime, startedAt: eventTime,
             };
