@@ -16,8 +16,9 @@
  * a key, while scrolling sends nothing. The wheel button sends nothing by
  * itself: while held, another finger's vertical travel on the overlay is sent
  * as wheel notches. The mode button toggles touch/trackpad mode on a tap,
- * arrows/WASD on a double tap, switches the transparent light/dark key theme
- * on a triple tap, and hides the keyboard on a hold.
+ * cycles the direction-key layout on a double tap, switches the transparent
+ * outline/filled button style on a triple tap, and hides the keyboard on a
+ * hold. A press that slides off the mode button is cancelled without action.
  */
 
 import { LONG_PRESS_MS, TOUCH_SCROLL_NOTCH_PX, TRACKPAD_TAP_HOLD_MS } from './input.ts';
@@ -76,8 +77,11 @@ export interface RtsKeyboardActionControl extends RtsKeyboardControlBase {
 export type RtsKeyboardControl = RtsKeyboardKeyControl | RtsKeyboardPointerControl | RtsKeyboardWheelControl |
     RtsKeyboardRangeControl | RtsKeyboardActionControl;
 
-/** The RTS keyboard's transparent key theme. */
-export type RtsKeyboardTheme = 'light' | 'dark';
+/** The RTS keyboard's button style: outline keeps transparent buttons, filled fills them with cut-out glyphs. */
+export type RtsKeyboardKeyStyle = 'outline' | 'filled';
+
+/** The key labels the four direction keys show. */
+export type RtsKeyboardKeyLayout = 'arrows' | 'wasd' | 'wasd-extra';
 
 /** A selector's current display window. */
 export interface RtsRangeView {
@@ -105,6 +109,8 @@ export interface RtsKeyboardHost {
 export interface RtsKeyboardTimings {
     tapMaxMs: number;
     scrollSlopPx: number;
+    /** How far a mode-button press may move before it cancels as a slide. */
+    slideSlopPx: number;
     tapReleaseMs: number;
     longPressMs: number;
     /** How long one short mode press waits for a second before it switches input mode. */
@@ -115,6 +121,7 @@ export interface RtsKeyboardTimings {
 export const RTS_KEYBOARD_TIMINGS: RtsKeyboardTimings = {
     tapMaxMs: 200,
     scrollSlopPx: 10,
+    slideSlopPx: 10,
     tapReleaseMs: 30,
     longPressMs: LONG_PRESS_MS,
     tapHoldMs: TRACKPAD_TAP_HOLD_MS,
@@ -172,6 +179,29 @@ export const RTS_KEYBOARD_CONTROLS: readonly RtsKeyboardControl[] = [
         x: 0.843137264251709, y: 0.08888889104127884, width: 24, height: 4 },
     { id: 'mode-toggle', kind: 'action', action: 'mode-toggle', label: 'Mode', x: RIGHT_COLUMN_X,
         y: MODE_BUTTON_Y, width: 5, height: 5 },
+];
+
+/** The extra column's center: one column spacing right of the left cluster's right column. */
+const EXTRA_COLUMN_X = 0.1862745211;
+
+/** The Q/E/R/F/C keys shown only in the wasd-extra layout, filling the left cluster's five rows. */
+export const RTS_KEYBOARD_EXTRA_CONTROLS: readonly RtsKeyboardControl[] = [
+    { id: 'q', kind: 'key', label: 'Q', x: EXTRA_COLUMN_X, y: 0.35555556416511536, width: 5, height: 5,
+        descriptor: { key: 'q', code: 'KeyQ', shiftedKey: 'Q' } },
+    { id: 'e', kind: 'key', label: 'E', x: EXTRA_COLUMN_X, y: 0.4888888895511627, width: 5, height: 5,
+        descriptor: { key: 'e', code: 'KeyE', shiftedKey: 'E' } },
+    { id: 'r', kind: 'key', label: 'R', x: EXTRA_COLUMN_X, y: 0.6222222447395325, width: 5, height: 5,
+        descriptor: { key: 'r', code: 'KeyR', shiftedKey: 'R' } },
+    { id: 'f', kind: 'key', label: 'F', x: EXTRA_COLUMN_X, y: 0.7555555701255798, width: 5, height: 5,
+        descriptor: { key: 'f', code: 'KeyF', shiftedKey: 'F' } },
+    { id: 'c', kind: 'key', label: 'C', x: EXTRA_COLUMN_X, y: 0.8888888955116272, width: 5, height: 5,
+        descriptor: { key: 'c', code: 'KeyC', shiftedKey: 'C' } },
+];
+
+/** The layout including the QERFC column, shown in the wasd-extra layout. */
+const RTS_KEYBOARD_WASD_EXTRA_CONTROLS: readonly RtsKeyboardControl[] = [
+    ...RTS_KEYBOARD_CONTROLS,
+    ...RTS_KEYBOARD_EXTRA_CONTROLS,
 ];
 
 /** The number of values a range selector pages through. */
@@ -260,6 +290,9 @@ interface ActionPointer {
     timer: ReturnType<typeof setTimeout> | null;
     /** The tap sequence this press is continuing, if any. */
     pair: PendingModeSequence | null;
+    /** The press's local starting point, in control pixels. */
+    startX: number;
+    startY: number;
 }
 
 /** A run of short mode presses waiting out the tap hold for the next press. */
@@ -294,8 +327,8 @@ export class RtsKeyboardController {
     private readonly ranges = new Map<string, RangeState>();
     /** The pointers scrolling while the wheel key is held, by pointer id, their last client Y. */
     private readonly wheelPointers = new Map<number, number>();
-    private wasd = false;
-    private theme: RtsKeyboardTheme = 'light';
+    private layout: RtsKeyboardKeyLayout = 'arrows';
+    private style: RtsKeyboardKeyStyle = 'outline';
     private pendingModeSequence: PendingModeSequence | null = null;
     /** Vertical finger travel not yet sent as a wheel notch, positive upward. */
     private wheelCarry = 0;
@@ -308,19 +341,32 @@ export class RtsKeyboardController {
         this.host = host;
         this.timings = timings;
         for (const control of RTS_KEYBOARD_CONTROLS) this.controls.set(control.id, control);
-    }
-
-    /** Whether the four direction keys currently send W/A/S/D instead of arrows. */
-    isWasdMode(): boolean {
-        return this.wasd;
+        for (const control of RTS_KEYBOARD_EXTRA_CONTROLS) this.controls.set(control.id, control);
     }
 
     /**
-     * The current transparent key theme.
+     * The labels the four direction keys currently show.
      * @returns
      */
-    keyTheme(): RtsKeyboardTheme {
-        return this.theme;
+    keyLayout(): RtsKeyboardKeyLayout {
+        return this.layout;
+    }
+
+    /**
+     * The current transparent button style.
+     * @returns
+     */
+    keyStyle(): RtsKeyboardKeyStyle {
+        return this.style;
+    }
+
+    /**
+     * The controls the current layout draws: the fixed layout, plus the
+     * Q/E/R/F/C column in the wasd-extra layout.
+     * @returns
+     */
+    visibleControls(): readonly RtsKeyboardControl[] {
+        return this.layout === 'wasd-extra' ? RTS_KEYBOARD_WASD_EXTRA_CONTROLS : RTS_KEYBOARD_CONTROLS;
     }
 
     /**
@@ -332,7 +378,7 @@ export class RtsKeyboardController {
     controlLabel(controlId: string): string {
         const control = this.controls.get(controlId);
         if (!control) return '';
-        const direction = this.wasd ? WASD_DIRECTIONS[controlId] : undefined;
+        const direction = this.layout === 'arrows' ? undefined : WASD_DIRECTIONS[controlId];
         return direction ? direction.label : control.label;
     }
 
@@ -421,9 +467,10 @@ export class RtsKeyboardController {
      * @param controlId The fixed control's id.
      * @param x The pointer's local X in the control, in pixels.
      * @param width The control's rendered width, in pixels.
+     * @param y The pointer's local Y in the control, in pixels.
      * @returns Whether the press was accepted.
      */
-    pointerDown(pointerId: number, controlId: string, x: number, width: number): boolean {
+    pointerDown(pointerId: number, controlId: string, x: number, width: number, y: number = 0): boolean {
         const control = this.controls.get(controlId);
         if (this.pointers.has(pointerId)) this.forgetPointer(pointerId);
         if (!control || this.owners.has(controlId) || this.pointers.has(pointerId)) return false;
@@ -447,7 +494,9 @@ export class RtsKeyboardController {
         }
         if (control.kind === 'action') {
             this.owners.set(controlId, pointerId);
-            const pointer: ActionPointer = { kind: 'action', controlId, longFired: false, timer: null, pair: null };
+            const pointer: ActionPointer = {
+                kind: 'action', controlId, longFired: false, timer: null, pair: null, startX: x, startY: y,
+            };
             pointer.timer = setTimeout((): void => {
                 if (this.pointers.get(pointerId) !== pointer) return;
                 pointer.timer = null;
@@ -497,14 +546,25 @@ export class RtsKeyboardController {
     }
 
     /**
-     * Moves one pointer over a selector. Once one move travels the scroll
-     * threshold the strip follows the finger and sends nothing.
+     * Moves one pointer over a selector or the mode button. A selector follows
+     * the finger once one move travels the scroll threshold and sends nothing;
+     * a mode-button press that travels past the slide threshold is cancelled
+     * without action.
      * @param pointerId
      * @param x The pointer's local X in the control, in pixels.
      * @param width The control's rendered width, in pixels.
+     * @param y The pointer's local Y in the control, in pixels.
      */
-    pointerMove(pointerId: number, x: number, width: number): void {
+    pointerMove(pointerId: number, x: number, width: number, y: number = 0): void {
         const pointer = this.pointers.get(pointerId);
+        if (pointer?.kind === 'action') {
+            const dx = x - pointer.startX;
+            const dy = y - pointer.startY;
+            if (dx * dx + dy * dy >= this.timings.slideSlopPx * this.timings.slideSlopPx) {
+                this.abortActionPointer(pointerId);
+            }
+            return;
+        }
         if (!pointer || pointer.kind !== 'range' || !(width > 0)) return;
         const delta = x - pointer.lastX;
         pointer.lastX = x;
@@ -674,10 +734,10 @@ export class RtsKeyboardController {
         if (taps === 1) {
             this.host.toggleInputMode();
         } else if (taps === 2) {
-            this.wasd = !this.wasd;
+            this.layout = this.layout === 'arrows' ? 'wasd' : (this.layout === 'wasd' ? 'wasd-extra' : 'arrows');
             this.host.changed();
         } else if (taps === 3) {
-            this.theme = this.theme === 'light' ? 'dark' : 'light';
+            this.style = this.style === 'outline' ? 'filled' : 'outline';
             this.host.changed();
         }
     }
@@ -699,6 +759,18 @@ export class RtsKeyboardController {
     private hideKeyboard(): void {
         this.host.hideKeyboard();
         this.reset();
+    }
+
+    /** Cancels one mode-button press that slid, without committing a pending sequence. */
+    private abortActionPointer(pointerId: number): void {
+        const pointer = this.pointers.get(pointerId);
+        if (!pointer || pointer.kind !== 'action') return;
+        this.owners.delete(pointer.controlId);
+        this.pointers.delete(pointerId);
+        if (pointer.timer !== null) clearTimeout(pointer.timer);
+        const pair = pointer.pair;
+        pointer.pair = null;
+        if (pair !== null) this.discardPendingModeSequence(pair);
     }
 
     /** Forgets one pointer whose release was lost, releasing what it held without firing a mode tap. */
@@ -746,7 +818,7 @@ export class RtsKeyboardController {
     }
 
     private descriptorFor(control: RtsKeyboardKeyControl): RtsKeyDescriptor {
-        if (this.wasd) {
+        if (this.layout !== 'arrows') {
             const direction = WASD_DIRECTIONS[control.id];
             if (direction) return direction.descriptor;
         }

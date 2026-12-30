@@ -845,20 +845,119 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                 field(doubled, 'overlay') === true && field(doubled, 'restore') === false &&
                 field(doubled, 'up') === 'W' && field(doubled, 'mode') === after, r(doubled));
 
+            await page.mouse.dblclick(mode[0], mode[1]);
+            await sleep(450);
+            const extra = await js(page, `(() => ({
+                controls: document.querySelectorAll('.rts-keyboard [data-rts-control]').length,
+                up: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
+                extra: ['q', 'e', 'r', 'f', 'c'].map((id) => document.querySelector('[data-rts-control="' + id + '"]')?.textContent ?? null),
+                mode: window.webrtcInput ? window.webrtcInput._trackpadMode : null,
+            }))()`);
+            res.check(`${tag}: a second double-click adds the QERFC column to WASD without leaving the keyboard`,
+                field(extra, 'controls') === 24 && field(extra, 'up') === 'W' &&
+                JSON.stringify(field(extra, 'extra')) === JSON.stringify(['Q', 'E', 'R', 'F', 'C']) &&
+                field(extra, 'mode') === after, r(extra));
+            const qPoint = await point('q');
+            if (qPoint !== null) {
+                await f.down([1, qPoint[0], qPoint[1]]);
+                await sleep(80);
+                const qHeld = await js(page, '!!(window.webrtcInput && window.webrtcInput._keyDownList && window.webrtcInput._keyDownList.KeyQ)');
+                await f.up(1);
+                await sleep(80);
+                const qReleased = await js(page, '!!(window.webrtcInput && window.webrtcInput._keyDownList && window.webrtcInput._keyDownList.KeyQ)');
+                res.check(`${tag}: the Q key in the extra column presses and releases KeyQ`,
+                    qHeld === true && qReleased === false, r({ qHeld, qReleased }));
+            }
+            await page.mouse.dblclick(mode[0], mode[1]);
+            await sleep(450);
+            const arrowsAgain = await js(page, `(() => ({
+                controls: document.querySelectorAll('.rts-keyboard [data-rts-control]').length,
+                up: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
+                extra: !!document.querySelector('[data-rts-control="q"]'),
+            }))()`);
+            res.check(`${tag}: a third double-click returns to the arrow layout without the extra column`,
+                field(arrowsAgain, 'controls') === 19 && field(arrowsAgain, 'up') === '↑' &&
+                field(arrowsAgain, 'extra') === false, r(arrowsAgain));
+            await page.mouse.dblclick(mode[0], mode[1]);
+            await sleep(450);
+            const wasdAgain = await js(page, `(() => ({
+                up: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
+                controls: document.querySelectorAll('.rts-keyboard [data-rts-control]').length,
+            }))()`);
+            res.check(`${tag}: the layout cycle returns to WASD for the remaining checks`,
+                field(wasdAgain, 'up') === 'W' && field(wasdAgain, 'controls') === 19, r(wasdAgain));
+
+            const outlineBefore = await js(page, `(() => {
+                const el = document.querySelector('[data-rts-control="esc"]');
+                const box = el.getBoundingClientRect();
+                const style = getComputedStyle(el);
+                return {
+                    style: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-key-style') ?? null,
+                    width: box.width, height: box.height, left: box.left, top: box.top,
+                    background: style.backgroundColor, border: style.borderTopColor,
+                };
+            })()`);
             await page.mouse.click(mode[0], mode[1]);
             await sleep(30);
             await page.mouse.click(mode[0], mode[1]);
             await sleep(30);
             await page.mouse.click(mode[0], mode[1]);
             await sleep(150);
+            const filled = await js(page, `(() => {
+                const root = document.querySelector('.rts-keyboard');
+                const el = document.querySelector('[data-rts-control="esc"]');
+                const box = el.getBoundingClientRect();
+                const style = getComputedStyle(el);
+                const label = el.querySelector('.rts-keyboard-control-label');
+                const labelStyle = label ? getComputedStyle(label) : null;
+                const fill = el.querySelector('.rts-keyboard-fill');
+                const fillBase = el.querySelector('.rts-keyboard-fill-base');
+                return {
+                    overlay: !!root,
+                    style: root?.getAttribute('data-rts-key-style') ?? null,
+                    up: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
+                    mode: window.webrtcInput ? window.webrtcInput._trackpadMode : null,
+                    width: box.width, height: box.height, left: box.left, top: box.top,
+                    background: style.backgroundColor, border: style.borderTopColor,
+                    color: labelStyle ? labelStyle.color : null,
+                    fillDisplay: fill ? getComputedStyle(fill).display : null,
+                    fill: fillBase ? getComputedStyle(fillBase).fill : null,
+                };
+            })()`);
+            const outlineValue = (key: string): unknown => field(outlineBefore, key);
+            const filledValue = (key: string): unknown => field(filled, key);
+            res.check(`${tag}: three clicks switch the keys to filled without changing button size or layout`,
+                outlineValue('style') === 'outline' && filledValue('overlay') === true &&
+                filledValue('style') === 'filled' && filledValue('up') === 'W' && filledValue('mode') === after &&
+                filledValue('width') === outlineValue('width') && filledValue('height') === outlineValue('height') &&
+                filledValue('left') === outlineValue('left') && filledValue('top') === outlineValue('top') &&
+                filledValue('background') === 'rgba(0, 0, 0, 0)' &&
+                filledValue('border') === 'rgba(0, 0, 0, 0)' &&
+                filledValue('color') === 'rgba(0, 0, 0, 0)' &&
+                filledValue('fillDisplay') === 'block' && filledValue('fill') === 'rgba(255, 255, 255, 0.4)',
+                r({ outlineBefore, filled }));
+            const escActivePoint = await point('esc');
+            if (escActivePoint !== null) {
+                await f.down([1, escActivePoint[0], escActivePoint[1]]);
+                await sleep(80);
+                const activeBackground = await js(page, `(() => {
+                    const el = document.querySelector('[data-rts-control="esc"]');
+                    const fill = el?.querySelector('.rts-keyboard-fill-base');
+                    return fill ? getComputedStyle(fill).fill : null;
+                })()`);
+                await f.up(1);
+                await sleep(60);
+                res.check(`${tag}: a pressed key keeps its blue fill in the filled style`,
+                    activeBackground === 'rgba(2, 119, 189, 0.4)', r(activeBackground));
+            }
             const themed = await js(page, `(() => ({
                 overlay: !!document.querySelector('.rts-keyboard'),
-                theme: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-theme') ?? null,
+                style: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-key-style') ?? null,
                 up: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
                 mode: window.webrtcInput ? window.webrtcInput._trackpadMode : null,
             }))()`);
-            res.check(`${tag}: three clicks on the mode switch switch the keys to the dark transparent theme without changing WASD or input mode`,
-                field(themed, 'overlay') === true && field(themed, 'theme') === 'dark' &&
+            res.check(`${tag}: the filled style keeps WASD and input mode unchanged`,
+                field(themed, 'overlay') === true && field(themed, 'style') === 'filled' &&
                 field(themed, 'up') === 'W' && field(themed, 'mode') === after, r(themed));
 
             await f.down([1, mode[0], mode[1]]);
@@ -870,10 +969,13 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
               if (!el) return null;
               const box = el.getBoundingClientRect();
               const style = getComputedStyle(el);
+              const fill = el.querySelector('.rts-keyboard-fill-base');
               return {
                   left: box.left, bottom: window.innerHeight - box.bottom, width: box.width, height: box.height,
                   background: style.backgroundColor, border: style.borderTopStyle,
-                  theme: el.getAttribute('data-rts-theme'),
+                  borderColor: style.borderTopColor,
+                  fill: fill ? getComputedStyle(fill).fill : null,
+                  style: el.getAttribute('data-rts-key-style'),
                   overlay: !!document.querySelector('.rts-keyboard'),
               };
             })()`);
@@ -885,8 +987,10 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
             res.check(`${tag}: holding the mode switch hides the keyboard and shows a transparent lower-left restore button`,
                 geometry !== null && geometryValue('overlay') === false && geometryValue('left') === 16 &&
                 geometryValue('bottom') === 16 && geometryValue('width') === 36 && geometryValue('height') === 36 &&
-                geometryValue('background') === 'rgba(0, 0, 0, 0)' && geometryValue('border') === 'solid' &&
-                geometryValue('theme') === 'dark' &&
+                geometryValue('background') === 'rgba(0, 0, 0, 0)' &&
+                geometryValue('border') === 'solid' && geometryValue('borderColor') === 'rgba(0, 0, 0, 0)' &&
+                geometryValue('fill') === 'rgba(255, 255, 255, 0.4)' &&
+                geometryValue('style') === 'filled' &&
                 typeof restoreIcon === 'string' && restoreIcon.includes('lucide-keyboard-music'),
                 r({ geometry, restoreIcon }));
             await page.locator('.rts-keyboard-restore').click();
@@ -896,12 +1000,12 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                 restore: !!document.querySelector('.rts-keyboard-restore'),
                 mode: window.webrtcInput ? window.webrtcInput._trackpadMode : null,
                 wasd: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
-                theme: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-theme') ?? null,
+                style: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-key-style') ?? null,
             }))()`);
             const restoredValue = (key: string): unknown => field(restored, key);
             res.check(`${tag}: restoring brings the keyboard back with the same mode and WASD selection`,
                 restoredValue('overlay') === 19 && restoredValue('restore') === false && restoredValue('mode') === after &&
-                restoredValue('wasd') === 'W' && restoredValue('theme') === 'dark',
+                restoredValue('wasd') === 'W' && restoredValue('style') === 'filled',
                 r(restored));
 
             await page.mouse.click(mode[0], mode[1]);
@@ -910,14 +1014,33 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
             await sleep(30);
             await page.mouse.click(mode[0], mode[1]);
             await sleep(150);
-            const lightAgain = await js(page, `(() => ({
-                theme: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-theme') ?? null,
+            const outlineAgain = await js(page, `(() => ({
+                style: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-key-style') ?? null,
                 up: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
                 mode: window.webrtcInput ? window.webrtcInput._trackpadMode : null,
             }))()`);
-            res.check(`${tag}: three more clicks switch the keys back to the light transparent theme`,
-                field(lightAgain, 'theme') === 'light' && field(lightAgain, 'up') === 'W' &&
-                field(lightAgain, 'mode') === after, r(lightAgain));
+            res.check(`${tag}: three more clicks switch the keys back to the outline style`,
+                field(outlineAgain, 'style') === 'outline' && field(outlineAgain, 'up') === 'W' &&
+                field(outlineAgain, 'mode') === after, r(outlineAgain));
+
+            await f.down([1, mode[0], mode[1]]);
+            await sleep(50);
+            await f.move([1, mode[0] + 30, mode[1]]);
+            await sleep(80);
+            await f.up(1);
+            await sleep(600);
+            const slid = await js(page, `(() => ({
+                overlay: !!document.querySelector('.rts-keyboard'),
+                restore: !!document.querySelector('.rts-keyboard-restore'),
+                up: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
+                style: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-key-style') ?? null,
+                mode: window.webrtcInput ? window.webrtcInput._trackpadMode : null,
+                active: !!document.querySelector('[data-rts-control="mode-toggle"].is-active'),
+            }))()`);
+            res.check(`${tag}: sliding off the mode switch does nothing to mode, layout, style, or visibility`,
+                field(slid, 'overlay') === true && field(slid, 'restore') === false &&
+                field(slid, 'up') === 'W' && field(slid, 'style') === 'outline' &&
+                field(slid, 'mode') === after && field(slid, 'active') === false, r(slid));
 
             const escForSwitch = await point('esc');
             if (escForSwitch !== null) {

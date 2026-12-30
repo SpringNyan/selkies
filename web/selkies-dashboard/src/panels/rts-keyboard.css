@@ -6,7 +6,12 @@
 
 .rts-keyboard {
   --rts-key-color: rgba(255, 255, 255, 0.4);
-  --rts-key-active: rgba(2, 119, 189, 0.4);
+  --rts-key-border-width: 0.25vw;
+  --rts-key-border: var(--rts-key-color);
+  --rts-key-active-border: rgba(2, 119, 189, 0.4);
+  --rts-key-active-background: rgba(2, 119, 189, 0.4);
+  --rts-key-fill: rgba(255, 255, 255, 0.4);
+  --rts-key-fill-active: rgba(2, 119, 189, 0.4);
   position: fixed;
   inset: 0;
   z-index: 2000;
@@ -18,8 +23,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.rts-keyboard[data-rts-theme="dark"] {
-  --rts-key-color: rgba(0, 0, 0, 0.55);
+.rts-keyboard[data-rts-key-style="filled"] {
+  --rts-key-border: transparent;
+  --rts-key-active-border: transparent;
+  --rts-key-active-background: transparent;
 }
 
 .rts-keyboard-wheel-catcher {
@@ -44,7 +51,7 @@
   justify-content: center;
   overflow: hidden;
   padding: 0;
-  border: 0.25vw solid currentColor;
+  border: var(--rts-key-border-width) solid var(--rts-key-border);
   border-radius: 0.75vw;
   background: transparent;
   color: var(--rts-key-color);
@@ -61,8 +68,8 @@
 }
 
 .rts-keyboard-control.is-active {
-  border-color: var(--rts-key-active);
-  background: var(--rts-key-active);
+  border-color: var(--rts-key-active-border);
+  background: var(--rts-key-active-background);
 }
 
 .rts-keyboard-range {
@@ -78,12 +85,71 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-left: 0.25vw solid var(--rts-key-color);
+  pointer-events: none;
+}
+
+.rts-keyboard-range-value::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0.25vw;
+  background: var(--rts-key-color);
   pointer-events: none;
 }
 
 .rts-keyboard-range-value.is-active {
-  background: var(--rts-key-active);
+  background: var(--rts-key-active-background);
+}
+
+.rts-keyboard-fill {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.rts-keyboard[data-rts-key-style="filled"] .rts-keyboard-control {
+  overflow: visible;
+}
+
+.rts-keyboard[data-rts-key-style="filled"] .rts-keyboard-control > .rts-keyboard-fill {
+  display: block;
+  inset: calc(-1 * var(--rts-key-border-width));
+  width: calc(100% + 2 * var(--rts-key-border-width));
+  height: calc(100% + 2 * var(--rts-key-border-width));
+}
+
+.rts-keyboard[data-rts-key-style="filled"] .rts-keyboard-control-label,
+.rts-keyboard[data-rts-key-style="filled"] .rts-keyboard-range-label {
+  color: transparent;
+}
+
+.rts-keyboard[data-rts-key-style="filled"] .rts-keyboard-control > svg:not(.rts-keyboard-fill) {
+  color: transparent;
+}
+
+.rts-keyboard[data-rts-key-style="filled"] .rts-keyboard-range-value::before,
+.rts-keyboard[data-rts-key-style="filled"] .rts-keyboard-range-value.is-active {
+  background: transparent;
+}
+
+.rts-keyboard-fill-base {
+  fill: var(--rts-key-fill);
+}
+
+.rts-keyboard-control.is-active .rts-keyboard-fill-base {
+  fill: var(--rts-key-fill-active);
+}
+
+.rts-keyboard-fill-active {
+  fill: var(--rts-key-fill-active);
+}
+
+.rts-keyboard-fill-glyph {
+  font-family: inherit;
+  font-weight: 500;
 }
 
 .rts-keyboard ::selection {
@@ -92,14 +158,30 @@
 
 .rts-keyboard-restore {
   --rts-key-color: rgba(255, 255, 255, 0.4);
-  border: 0.25vw solid currentColor;
+  --rts-key-border-width: 0.25vw;
+  --rts-key-border: var(--rts-key-color);
+  --rts-key-fill: rgba(255, 255, 255, 0.4);
+  border: var(--rts-key-border-width) solid var(--rts-key-border);
   border-radius: 0.75vw;
   background-color: transparent;
   color: var(--rts-key-color);
 }
 
-.rts-keyboard-restore[data-rts-theme="dark"] {
-  --rts-key-color: rgba(0, 0, 0, 0.55);
+.rts-keyboard-restore[data-rts-key-style="filled"] {
+  --rts-key-border: transparent;
+  --rts-key-border-width: 0;
+  overflow: hidden;
+}
+
+.rts-keyboard-restore[data-rts-key-style="filled"] .rts-keyboard-fill {
+  display: block;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.rts-keyboard-restore[data-rts-key-style="filled"] svg:not(.rts-keyboard-fill) {
+  color: transparent;
 }
 
 .rts-keyboard-restore:hover,
