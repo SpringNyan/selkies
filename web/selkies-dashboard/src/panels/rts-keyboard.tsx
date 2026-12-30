@@ -102,23 +102,21 @@ function useLandscape(): boolean {
     return landscape;
 }
 
-/** An SVG fill layer whose mask cuts the button's glyph out of a rounded translucent square. */
-function RtsKeyboardFill({ id, width, height, radius = 0.75, children }: {
-    id: string;
-    width: number;
-    height: number;
-    radius?: number;
-    children: React.ReactNode;
-}): React.ReactElement {
+/**
+ * An SVG fill layer whose mask cuts the button's glyph out of a rounded
+ * translucent square. It has no viewBox, so its user units are CSS pixels:
+ * the glyph keeps the control's own font-size clamp and the icon its own rem size.
+ */
+function RtsKeyboardFill({ id, children }: { id: string; children: React.ReactNode }): React.ReactElement {
     return (
-        <svg className="rts-keyboard-fill" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
+        <svg className="rts-keyboard-fill" aria-hidden="true">
             <defs>
-                <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width={width} height={height}>
-                    <rect x="0" y="0" width={width} height={height} rx={radius} fill="white" />
+                <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+                    <rect className="rts-keyboard-fill-shape" x="0" y="0" width="100%" height="100%" fill="white" />
                     {children}
                 </mask>
             </defs>
-            <rect className="rts-keyboard-fill-base" x="0" y="0" width={width} height={height} mask={`url(#${id})`} />
+            <rect className="rts-keyboard-fill-base" x="0" y="0" width="100%" height="100%" mask={`url(#${id})`} />
         </svg>
     );
 }
@@ -129,8 +127,7 @@ function RtsKeyboardRangeFill({ control, view, activeIndex }: {
     view: RtsRangeView;
     activeIndex: number | null;
 }): React.ReactElement {
-    const cellWidth = control.width / view.visible;
-    const height = control.height;
+    const cellPercent = 100 / view.visible;
     const baseId = `rts-keyboard-fill-${control.id}`;
     const activeId = `${baseId}-active`;
     const clipId = `${baseId}-clip`;
@@ -138,43 +135,45 @@ function RtsKeyboardRangeFill({ control, view, activeIndex }: {
     let activeCell = -1;
     for (let i = 0; i <= view.visible; i++) {
         const index = (view.from + i) % view.max;
-        const left = (i - view.fraction) * cellWidth;
-        const center = left + cellWidth / 2;
+        const left = (i - view.fraction) * cellPercent;
+        const center = left + cellPercent / 2;
         cuts.push(
-            <text key={`t-${i}`} x={center} y={height / 2} fontSize={1.25} fill="black"
+            <text key={`t-${i}`} x={`${center}%`} y="50%" fill="black"
                 textAnchor="middle" dominantBaseline="central" className="rts-keyboard-fill-glyph">
                 {rtsRangeLabel(control, index)}
             </text>,
-            <rect key={`s-${i}`} x={left} y="0" width="0.25" height={height} fill="black" />,
+            <line key={`s-${i}`} className="rts-keyboard-fill-separator"
+                x1={`${left}%`} x2={`${left}%`} y1="0" y2="100%" />,
         );
         if (activeIndex !== null && index === activeIndex) activeCell = i;
     }
-    const activeLeft = activeCell >= 0 ? (activeCell - view.fraction) * cellWidth : 0;
+    const activeLeft = activeCell >= 0 ? (activeCell - view.fraction) * cellPercent : 0;
     const activeLabel = activeCell >= 0 ? rtsRangeLabel(control, (view.from + activeCell) % view.max) : '';
     return (
-        <svg className="rts-keyboard-fill" viewBox={`0 0 ${control.width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
+        <svg className="rts-keyboard-fill" aria-hidden="true">
             <defs>
                 <clipPath id={clipId}>
-                    <rect x="0" y="0" width={control.width} height={height} rx="0.75" />
+                    <rect className="rts-keyboard-fill-shape" x="0" y="0" width="100%" height="100%" />
                 </clipPath>
-                <mask id={baseId} maskUnits="userSpaceOnUse" x="0" y="0" width={control.width} height={height}>
-                    <rect x="0" y="0" width={control.width} height={height} rx="0.75" fill="white" />
+                <mask id={baseId} maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+                    <rect className="rts-keyboard-fill-shape" x="0" y="0" width="100%" height="100%" fill="white" />
                     {cuts}
                 </mask>
                 {activeCell >= 0 && (
-                    <mask id={activeId} maskUnits="userSpaceOnUse" x="0" y="0" width={control.width} height={height}>
-                        <rect x={activeLeft} y="0" width={cellWidth} height={height} fill="white" />
-                        <text x={activeLeft + cellWidth / 2} y={height / 2} fontSize={1.25} fill="black"
+                    <mask id={activeId} maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+                        <rect x={`${activeLeft}%`} y="0" width={`${cellPercent}%`} height="100%" fill="white" />
+                        <text x={`${activeLeft + cellPercent / 2}%`} y="50%" fill="black"
                             textAnchor="middle" dominantBaseline="central" className="rts-keyboard-fill-glyph">
                             {activeLabel}
                         </text>
-                        <rect x={activeLeft} y="0" width="0.25" height={height} fill="black" />
+                        <line className="rts-keyboard-fill-separator"
+                            x1={`${activeLeft}%`} x2={`${activeLeft}%`} y1="0" y2="100%" />
                     </mask>
                 )}
             </defs>
-            <rect className="rts-keyboard-fill-base" x="0" y="0" width={control.width} height={height} mask={`url(#${baseId})`} />
+            <rect className="rts-keyboard-fill-base" x="0" y="0" width="100%" height="100%" mask={`url(#${baseId})`} />
             {activeCell >= 0 && (
-                <rect className="rts-keyboard-fill-active" x="0" y="0" width={control.width} height={height}
+                <rect className="rts-keyboard-fill-active" x="0" y="0" width="100%" height="100%"
                     clipPath={`url(#${clipId})`} mask={`url(#${activeId})`} />
             )}
         </svg>
@@ -379,9 +378,9 @@ function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher 
                             data-rts-control={control.id} style={style} role="button"
                             aria-label={t('rtsWheelButtonTitle')} {...handlers}>
                             {filled && (
-                                <RtsKeyboardFill id={`rts-keyboard-fill-${control.id}`} width={control.width} height={control.height}>
-                                    <ChevronsUpDown x={(control.width - 1.25) / 2} y={(control.height - 1.25) / 2}
-                                        width={1.25} height={1.25} color="black" />
+                                <RtsKeyboardFill id={`rts-keyboard-fill-${control.id}`}>
+                                    <ChevronsUpDown x="calc(50% - 0.5rem)" y="calc(50% - 0.5rem)"
+                                        width="1rem" height="1rem" color="black" />
                                 </RtsKeyboardFill>
                             )}
                             <ChevronsUpDown className="size-4" />
@@ -395,9 +394,9 @@ function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher 
                             data-rts-control={control.id} style={style} role="button"
                             aria-label={t('rtsModeButtonTitle')} {...handlers}>
                             {filled && (
-                                <RtsKeyboardFill id={`rts-keyboard-fill-${control.id}`} width={control.width} height={control.height}>
-                                    <ModeIcon x={(control.width - 1.25) / 2} y={(control.height - 1.25) / 2}
-                                        width={1.25} height={1.25} color="black" />
+                                <RtsKeyboardFill id={`rts-keyboard-fill-${control.id}`}>
+                                    <ModeIcon x="calc(50% - 0.5rem)" y="calc(50% - 0.5rem)"
+                                        width="1rem" height="1rem" color="black" />
                                 </RtsKeyboardFill>
                             )}
                             <ModeIcon className="size-4" />
@@ -410,8 +409,8 @@ function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher 
                         data-rts-control={control.id}
                         style={style} role="button" aria-label={control.label} {...handlers}>
                         {filled && (
-                            <RtsKeyboardFill id={`rts-keyboard-fill-${control.id}`} width={control.width} height={control.height}>
-                                <text x={control.width / 2} y={control.height / 2} fontSize={1.25} fill="black"
+                            <RtsKeyboardFill id={`rts-keyboard-fill-${control.id}`}>
+                                <text x="50%" y="50%" fill="black"
                                     textAnchor="middle" dominantBaseline="central" className="rts-keyboard-fill-glyph">
                                     {label}
                                 </text>
@@ -457,8 +456,9 @@ function RtsKeyboardActive() {
             aria-label={t('rtsKeyboardTitle')} title={t('rtsKeyboardTitle')}
             onClick={() => setHidden(false)}>
             {dispatcher.controller.keyStyle() === 'filled' && (
-                <RtsKeyboardFill id="rts-keyboard-restore-fill" width={100} height={100} radius={0}>
-                    <KeyboardMusic x={28} y={28} width={44} height={44} color="black" />
+                <RtsKeyboardFill id="rts-keyboard-restore-fill">
+                    <KeyboardMusic x="calc(50% - 0.5rem)" y="calc(50% - 0.5rem)"
+                        width="1rem" height="1rem" color="black" />
                 </RtsKeyboardFill>
             )}
             <KeyboardMusic className="size-4" />

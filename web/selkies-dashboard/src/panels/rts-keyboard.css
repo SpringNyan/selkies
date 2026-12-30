@@ -150,6 +150,16 @@
 .rts-keyboard-fill-glyph {
   font-family: inherit;
   font-weight: 500;
+  font-size: clamp(0.55rem, 1.5vw, 1rem);
+}
+
+.rts-keyboard-fill-shape {
+  rx: 0.75vw;
+}
+
+.rts-keyboard-fill-separator {
+  stroke: black;
+  stroke-width: 0.25vw;
 }
 
 .rts-keyboard ::selection {
