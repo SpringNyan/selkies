@@ -259,7 +259,8 @@ function RtsKeyboardSurface({ dispatcher }: { dispatcher: RtsKeyboardDispatcher 
         },
     };
     return (
-        <div className="rts-keyboard" ref={rootRef} role="group" aria-label={t('rtsKeyboardTitle')}>
+        <div className="rts-keyboard" ref={rootRef} role="group" aria-label={t('rtsKeyboardTitle')}
+            data-rts-theme={controller.keyTheme()}>
             {wheelHeld && <div className="rts-keyboard-wheel-catcher" {...wheelHandlers} />}
             {RTS_KEYBOARD_CONTROLS.map((control) => {
                 const handlers = controlHandlers(control, controller, refresh);
@@ -345,6 +346,7 @@ function RtsKeyboardActive() {
     return (
         <Button variant="ghost" size="icon" type="button"
             className="rts-keyboard-restore fixed z-[2001] touch-none"
+            data-rts-theme={dispatcher.controller.keyTheme()}
             style={{ left: RESTORE_BUTTON_INSET, bottom: RESTORE_BUTTON_INSET }}
             aria-label={t('rtsKeyboardTitle')} title={t('rtsKeyboardTitle')}
             onClick={() => setHidden(false)}>

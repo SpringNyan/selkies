@@ -834,7 +834,7 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
             res.check(`${tag}: tapping the mode switch toggles touch and trackpad`,
                 typeof before === 'boolean' && after === !before, r({ before, after }));
             await page.mouse.dblclick(mode[0], mode[1]);
-            await sleep(250);
+            await sleep(450);
             const doubled = await js(page, `(() => ({
                 overlay: !!document.querySelector('.rts-keyboard'),
                 restore: !!document.querySelector('.rts-keyboard-restore'),
@@ -844,6 +844,22 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
             res.check(`${tag}: double-clicking the mode switch switches arrows to WASD without hiding or changing input mode`,
                 field(doubled, 'overlay') === true && field(doubled, 'restore') === false &&
                 field(doubled, 'up') === 'W' && field(doubled, 'mode') === after, r(doubled));
+
+            await page.mouse.click(mode[0], mode[1]);
+            await sleep(30);
+            await page.mouse.click(mode[0], mode[1]);
+            await sleep(30);
+            await page.mouse.click(mode[0], mode[1]);
+            await sleep(150);
+            const themed = await js(page, `(() => ({
+                overlay: !!document.querySelector('.rts-keyboard'),
+                theme: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-theme') ?? null,
+                up: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
+                mode: window.webrtcInput ? window.webrtcInput._trackpadMode : null,
+            }))()`);
+            res.check(`${tag}: three clicks on the mode switch switch the keys to the dark transparent theme without changing WASD or input mode`,
+                field(themed, 'overlay') === true && field(themed, 'theme') === 'dark' &&
+                field(themed, 'up') === 'W' && field(themed, 'mode') === after, r(themed));
 
             await f.down([1, mode[0], mode[1]]);
             await sleep(800);
@@ -857,6 +873,7 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
               return {
                   left: box.left, bottom: window.innerHeight - box.bottom, width: box.width, height: box.height,
                   background: style.backgroundColor, border: style.borderTopStyle,
+                  theme: el.getAttribute('data-rts-theme'),
                   overlay: !!document.querySelector('.rts-keyboard'),
               };
             })()`);
@@ -869,6 +886,7 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                 geometry !== null && geometryValue('overlay') === false && geometryValue('left') === 16 &&
                 geometryValue('bottom') === 16 && geometryValue('width') === 36 && geometryValue('height') === 36 &&
                 geometryValue('background') === 'rgba(0, 0, 0, 0)' && geometryValue('border') === 'solid' &&
+                geometryValue('theme') === 'dark' &&
                 typeof restoreIcon === 'string' && restoreIcon.includes('lucide-keyboard-music'),
                 r({ geometry, restoreIcon }));
             await page.locator('.rts-keyboard-restore').click();
@@ -878,12 +896,28 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                 restore: !!document.querySelector('.rts-keyboard-restore'),
                 mode: window.webrtcInput ? window.webrtcInput._trackpadMode : null,
                 wasd: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
+                theme: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-theme') ?? null,
             }))()`);
             const restoredValue = (key: string): unknown => field(restored, key);
             res.check(`${tag}: restoring brings the keyboard back with the same mode and WASD selection`,
                 restoredValue('overlay') === 19 && restoredValue('restore') === false && restoredValue('mode') === after &&
-                restoredValue('wasd') === 'W',
+                restoredValue('wasd') === 'W' && restoredValue('theme') === 'dark',
                 r(restored));
+
+            await page.mouse.click(mode[0], mode[1]);
+            await sleep(30);
+            await page.mouse.click(mode[0], mode[1]);
+            await sleep(30);
+            await page.mouse.click(mode[0], mode[1]);
+            await sleep(150);
+            const lightAgain = await js(page, `(() => ({
+                theme: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-theme') ?? null,
+                up: document.querySelector('[data-rts-control="up"]')?.textContent ?? null,
+                mode: window.webrtcInput ? window.webrtcInput._trackpadMode : null,
+            }))()`);
+            res.check(`${tag}: three more clicks switch the keys back to the light transparent theme`,
+                field(lightAgain, 'theme') === 'light' && field(lightAgain, 'up') === 'W' &&
+                field(lightAgain, 'mode') === after, r(lightAgain));
 
             const escForSwitch = await point('esc');
             if (escForSwitch !== null) {

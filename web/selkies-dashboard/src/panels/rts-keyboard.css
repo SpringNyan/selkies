@@ -5,6 +5,8 @@
  */
 
 .rts-keyboard {
+  --rts-key-color: rgba(255, 255, 255, 0.4);
+  --rts-key-active: rgba(2, 119, 189, 0.4);
   position: fixed;
   inset: 0;
   z-index: 2000;
@@ -14,6 +16,10 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.rts-keyboard[data-rts-theme="dark"] {
+  --rts-key-color: rgba(0, 0, 0, 0.55);
 }
 
 .rts-keyboard-wheel-catcher {
@@ -41,7 +47,7 @@
   border: 0.25vw solid currentColor;
   border-radius: 0.75vw;
   background: transparent;
-  color: rgba(255, 255, 255, 0.4);
+  color: var(--rts-key-color);
   font: inherit;
   font-size: clamp(0.55rem, 1.5vw, 1rem);
   font-weight: 500;
@@ -55,8 +61,8 @@
 }
 
 .rts-keyboard-control.is-active {
-  border-color: rgba(2, 119, 189, 0.4);
-  background: rgba(2, 119, 189, 0.4);
+  border-color: var(--rts-key-active);
+  background: var(--rts-key-active);
 }
 
 .rts-keyboard-range {
@@ -72,12 +78,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-left: 0.25vw solid rgba(255, 255, 255, 0.4);
+  border-left: 0.25vw solid var(--rts-key-color);
   pointer-events: none;
 }
 
 .rts-keyboard-range-value.is-active {
-  background: rgba(2, 119, 189, 0.4);
+  background: var(--rts-key-active);
 }
 
 .rts-keyboard ::selection {
@@ -85,10 +91,15 @@
 }
 
 .rts-keyboard-restore {
+  --rts-key-color: rgba(255, 255, 255, 0.4);
   border: 0.25vw solid currentColor;
   border-radius: 0.75vw;
   background-color: transparent;
-  color: rgba(255, 255, 255, 0.4);
+  color: var(--rts-key-color);
+}
+
+.rts-keyboard-restore[data-rts-theme="dark"] {
+  --rts-key-color: rgba(0, 0, 0, 0.55);
 }
 
 .rts-keyboard-restore:hover,

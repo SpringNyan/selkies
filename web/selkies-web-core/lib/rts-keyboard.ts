@@ -16,7 +16,8 @@
  * a key, while scrolling sends nothing. The wheel button sends nothing by
  * itself: while held, another finger's vertical travel on the overlay is sent
  * as wheel notches. The mode button toggles touch/trackpad mode on a tap,
- * arrows/WASD on a double tap, and hides the keyboard on a hold.
+ * arrows/WASD on a double tap, switches the transparent light/dark key theme
+ * on a triple tap, and hides the keyboard on a hold.
  */
 
 import { LONG_PRESS_MS, TOUCH_SCROLL_NOTCH_PX, TRACKPAD_TAP_HOLD_MS } from './input.ts';
@@ -74,6 +75,9 @@ export interface RtsKeyboardActionControl extends RtsKeyboardControlBase {
 /** One fixed control of the RTS layout. */
 export type RtsKeyboardControl = RtsKeyboardKeyControl | RtsKeyboardPointerControl | RtsKeyboardWheelControl |
     RtsKeyboardRangeControl | RtsKeyboardActionControl;
+
+/** The RTS keyboard's transparent key theme. */
+export type RtsKeyboardTheme = 'light' | 'dark';
 
 /** A selector's current display window. */
 export interface RtsRangeView {
@@ -254,15 +258,17 @@ interface ActionPointer {
     controlId: string;
     longFired: boolean;
     timer: ReturnType<typeof setTimeout> | null;
-    /** The single tap this press is waiting to become a double click, if any. */
-    pair: PendingModeTap | null;
+    /** The tap sequence this press is continuing, if any. */
+    pair: PendingModeSequence | null;
 }
 
-/** One short mode press waiting out the tap hold before it switches input mode. */
-interface PendingModeTap {
+/** A run of short mode presses waiting out the tap hold for the next press. */
+interface PendingModeSequence {
+    /** The number of short taps completed in this sequence. */
+    taps: number;
     timer: ReturnType<typeof setTimeout> | null;
-    /** The press that landed inside the hold and now decides whether this was a double click. */
-    second: ActionPointer | null;
+    /** The press that landed inside the hold, if one is continuing the sequence. */
+    press: ActionPointer | null;
 }
 
 /** A pointer's current ownership. */
@@ -289,7 +295,8 @@ export class RtsKeyboardController {
     /** The pointers scrolling while the wheel key is held, by pointer id, their last client Y. */
     private readonly wheelPointers = new Map<number, number>();
     private wasd = false;
-    private pendingModeTap: PendingModeTap | null = null;
+    private theme: RtsKeyboardTheme = 'light';
+    private pendingModeSequence: PendingModeSequence | null = null;
     /** Vertical finger travel not yet sent as a wheel notch, positive upward. */
     private wheelCarry = 0;
 
@@ -306,6 +313,14 @@ export class RtsKeyboardController {
     /** Whether the four direction keys currently send W/A/S/D instead of arrows. */
     isWasdMode(): boolean {
         return this.wasd;
+    }
+
+    /**
+     * The current transparent key theme.
+     * @returns
+     */
+    keyTheme(): RtsKeyboardTheme {
+        return this.theme;
     }
 
     /**
@@ -439,16 +454,20 @@ export class RtsKeyboardController {
                 pointer.longFired = true;
                 const pair = pointer.pair;
                 pointer.pair = null;
-                if (pair !== null) this.commitPendingModeTap(pair);
+                if (pair !== null) {
+                    const taps = pair.taps;
+                    this.discardPendingModeSequence(pair);
+                    this.performModeAction(taps);
+                }
                 this.hideKeyboard();
             }, this.timings.longPressMs);
-            const pending = this.pendingModeTap;
-            if (pending !== null && pending.second === null) {
+            const pending = this.pendingModeSequence;
+            if (pending !== null && pending.press === null) {
                 if (pending.timer !== null) {
                     clearTimeout(pending.timer);
                     pending.timer = null;
                 }
-                pending.second = pointer;
+                pending.press = pointer;
                 pointer.pair = pending;
             }
             this.pointers.set(pointerId, pointer);
@@ -536,17 +555,27 @@ export class RtsKeyboardController {
             const pair = pointer.pair;
             pointer.pair = null;
             if (cancel) {
-                if (pair !== null) this.commitPendingModeTap(pair);
+                if (pair !== null) {
+                    const taps = pair.taps;
+                    this.discardPendingModeSequence(pair);
+                    this.performModeAction(taps);
+                }
                 return;
             }
             if (pointer.longFired) return;
             if (pair !== null) {
-                this.discardPendingModeTap(pair);
-                this.wasd = !this.wasd;
-                this.host.changed();
+                pair.press = null;
+                const taps = pair.taps + 1;
+                if (taps >= 3) {
+                    this.discardPendingModeSequence(pair);
+                    this.performModeAction(3);
+                } else {
+                    pair.taps = taps;
+                    this.schedulePendingModeSequence(pair);
+                }
                 return;
             }
-            this.queueModeToggle();
+            this.queueModeTap();
             return;
         }
         if (pointer.timer !== null) {
@@ -596,10 +625,7 @@ export class RtsKeyboardController {
 
     /** Releases every held key and pointer button and cancels every timer. */
     reset(): void {
-        if (this.pendingModeTap !== null) {
-            if (this.pendingModeTap.timer !== null) clearTimeout(this.pendingModeTap.timer);
-            this.pendingModeTap = null;
-        }
+        if (this.pendingModeSequence !== null) this.discardPendingModeSequence(this.pendingModeSequence);
         for (const pointer of this.pointers.values()) {
             if (pointer.kind === 'key') {
                 this.host.key(pointer.descriptor, false);
@@ -625,33 +651,48 @@ export class RtsKeyboardController {
         }
     }
 
-    /** Starts the short wait that commits one mode press unless a second press lands inside it. */
-    private queueModeToggle(): void {
-        const pending: PendingModeTap = { timer: null, second: null };
+    /** Starts a mode-tap sequence with one completed short press and waits for a second. */
+    private queueModeTap(): void {
+        const pending: PendingModeSequence = { taps: 1, timer: null, press: null };
+        this.pendingModeSequence = pending;
+        this.schedulePendingModeSequence(pending);
+    }
+
+    /** Waits out the tap hold for the next press, then commits the completed taps. */
+    private schedulePendingModeSequence(pending: PendingModeSequence): void {
         pending.timer = setTimeout((): void => {
-            if (this.pendingModeTap !== pending || pending.second !== null) return;
+            if (this.pendingModeSequence !== pending || pending.press !== null) return;
             pending.timer = null;
-            this.pendingModeTap = null;
-            this.host.toggleInputMode();
+            const taps = pending.taps;
+            this.discardPendingModeSequence(pending);
+            this.performModeAction(taps);
         }, this.timings.tapHoldMs);
-        this.pendingModeTap = pending;
     }
 
-    /** Ends a paired press as a single tap, switching input mode once. */
-    private commitPendingModeTap(pending: PendingModeTap): void {
-        if (this.pendingModeTap !== pending) return;
-        this.discardPendingModeTap(pending);
-        this.host.toggleInputMode();
+    /** Runs the action a completed short-tap sequence stands for. */
+    private performModeAction(taps: number): void {
+        if (taps === 1) {
+            this.host.toggleInputMode();
+        } else if (taps === 2) {
+            this.wasd = !this.wasd;
+            this.host.changed();
+        } else if (taps === 3) {
+            this.theme = this.theme === 'light' ? 'dark' : 'light';
+            this.host.changed();
+        }
     }
 
-    /** Forgets a pending tap without running it. */
-    private discardPendingModeTap(pending: PendingModeTap): void {
-        if (this.pendingModeTap === pending) this.pendingModeTap = null;
+    /** Forgets a pending mode sequence without running it. */
+    private discardPendingModeSequence(pending: PendingModeSequence): void {
+        if (this.pendingModeSequence === pending) this.pendingModeSequence = null;
         if (pending.timer !== null) {
             clearTimeout(pending.timer);
             pending.timer = null;
         }
-        pending.second = null;
+        if (pending.press !== null) {
+            if (pending.press.pair === pending) pending.press.pair = null;
+            pending.press = null;
+        }
     }
 
     /** Hides the keyboard and releases everything the model holds. */
@@ -683,7 +724,7 @@ export class RtsKeyboardController {
             if (pointer.pair !== null) {
                 const pair = pointer.pair;
                 pointer.pair = null;
-                this.discardPendingModeTap(pair);
+                this.discardPendingModeSequence(pair);
             }
             return;
         }

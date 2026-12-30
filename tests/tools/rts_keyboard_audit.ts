@@ -234,7 +234,7 @@ function makeController(): { controller: RtsKeyboardController; events: Event[];
         events.length === 1 && !controller.isWheelHeld(), JSON.stringify(events));
 }
 
-// --- mode button: tap switches touch/trackpad, double tap switches arrows/WASD, hold hides ---
+// --- mode button: tap switches touch/trackpad, double tap switches arrows/WASD, triple tap switches key theme, hold hides ---
 {
     const { controller, events, changes } = makeController();
     const hold = RTS_KEYBOARD_TIMINGS.tapHoldMs;
@@ -326,13 +326,15 @@ function makeController(): { controller: RtsKeyboardController; events: Event[];
 }
 {
     const { controller, events, changes } = makeController();
+    const hold = RTS_KEYBOARD_TIMINGS.tapHoldMs;
     controller.pointerDown(1, 'mode-toggle', 10, 50);
     controller.pointerUp(1);
     controller.pointerDown(2, 'mode-toggle', 10, 50);
     controller.pointerUp(2);
+    advance(hold);
     const modeEvents = events.filter((event) => event.kind === 'mode').length;
     const labels = ['up', 'left', 'right', 'down'].map((id) => controller.controlLabel(id));
-    check('mode: a double short tap switches arrows to WASD immediately, with no mode toggle or hide',
+    check('mode: a double short tap waits out the extra tap window, then switches arrows to WASD without a mode toggle or hide',
         controller.isWasdMode() && changes.length === 1 && modeEvents === 0 &&
         events.filter((event) => event.kind === 'hide').length === 0 && labels.join('') === 'WADS',
         JSON.stringify({ labels, changes, modeEvents }));
@@ -346,6 +348,97 @@ function makeController(): { controller: RtsKeyboardController; events: Event[];
     const fresh = makeController().controller;
     check('mode: WASD mode is not persisted in a new controller',
         !fresh.isWasdMode() && fresh.controlLabel('up') === '↑', fresh.controlLabel('up'));
+}
+{
+    const { controller, events, changes } = makeController();
+    const hold = RTS_KEYBOARD_TIMINGS.tapHoldMs;
+    const tap = (id: number): void => {
+        controller.pointerDown(id, 'mode-toggle', 10, 50);
+        controller.pointerUp(id);
+    };
+    tap(1);
+    advance(20);
+    tap(2);
+    advance(20);
+    tap(3);
+    const dark = controller.keyTheme() === 'dark';
+    advance(hold);
+    const wasdAfterWindow = controller.isWasdMode();
+    check('mode: three short taps switch the transparent key theme without switching WASD, input mode, or hiding',
+        dark && controller.keyTheme() === 'dark' && !wasdAfterWindow &&
+        events.filter((event) => event.kind === 'mode').length === 0 &&
+        events.filter((event) => event.kind === 'hide').length === 0 && changes.length === 1,
+        JSON.stringify({ theme: controller.keyTheme(), wasd: wasdAfterWindow, changes, events }));
+    tap(4);
+    advance(20);
+    tap(5);
+    advance(20);
+    tap(6);
+    check('mode: another three short taps switch the key theme back to light',
+        controller.keyTheme() === 'light' && !controller.isWasdMode() && changes.length === 2,
+        JSON.stringify({ theme: controller.keyTheme(), wasd: controller.isWasdMode(), changes }));
+}
+{
+    const { controller, events, changes } = makeController();
+    controller.pointerDown(1, 'mode-toggle', 10, 50);
+    controller.pointerUp(1);
+    controller.pointerDown(2, 'mode-toggle', 10, 50);
+    controller.pointerUp(2);
+    advance(50);
+    controller.pointerDown(3, 'mode-toggle', 10, 50);
+    advance(750);
+    controller.pointerUp(3);
+    check('mode: a third press that becomes a long press commits the double tap and hides the keyboard',
+        controller.isWasdMode() && controller.keyTheme() === 'light' &&
+        events.filter((event) => event.kind === 'hide').length === 1 &&
+        events.filter((event) => event.kind === 'mode').length === 0 && changes.length === 1,
+        JSON.stringify({ events, wasd: controller.isWasdMode(), changes }));
+}
+{
+    const { controller, events, changes } = makeController();
+    const hold = RTS_KEYBOARD_TIMINGS.tapHoldMs;
+    controller.pointerDown(1, 'mode-toggle', 10, 50);
+    controller.pointerUp(1);
+    controller.pointerDown(2, 'mode-toggle', 10, 50);
+    controller.pointerUp(2);
+    controller.pointerDown(3, 'mode-toggle', 10, 50);
+    controller.pointerCancel(3);
+    advance(hold);
+    check('mode: a canceled third press commits the double tap without hiding or switching the theme',
+        controller.isWasdMode() && controller.keyTheme() === 'light' &&
+        events.filter((event) => event.kind === 'hide').length === 0 &&
+        events.filter((event) => event.kind === 'mode').length === 0 && changes.length === 1,
+        JSON.stringify({ events, wasd: controller.isWasdMode(), changes }));
+}
+{
+    const { controller, events, changes } = makeController();
+    const hold = RTS_KEYBOARD_TIMINGS.tapHoldMs;
+    controller.pointerDown(1, 'mode-toggle', 10, 50);
+    controller.pointerUp(1);
+    controller.pointerDown(2, 'mode-toggle', 10, 50);
+    controller.pointerUp(2);
+    controller.reset();
+    advance(hold);
+    check('mode: reset clears a pending double tap without switching WASD',
+        events.length === 0 && changes.length === 0 && !controller.isWasdMode(),
+        JSON.stringify({ events, changes }));
+}
+{
+    const { controller } = makeController();
+    const tap = (id: number): void => {
+        controller.pointerDown(id, 'mode-toggle', 10, 50);
+        controller.pointerUp(id);
+    };
+    tap(1);
+    advance(20);
+    tap(2);
+    advance(20);
+    tap(3);
+    controller.reset();
+    const fresh = makeController().controller;
+    check('mode: reset keeps the chosen key theme and a new controller starts light',
+        controller.keyTheme() === 'dark' && fresh.keyTheme() === 'light',
+        `${controller.keyTheme()} / ${fresh.keyTheme()}`);
 }
 {
     const { controller, events } = makeController();
