@@ -960,6 +960,23 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                 field(themed, 'overlay') === true && field(themed, 'style') === 'filled' &&
                 field(themed, 'up') === 'W' && field(themed, 'mode') === after, r(themed));
 
+            await page.mouse.dblclick(mode[0], mode[1]);
+            await sleep(450);
+            await page.mouse.dblclick(mode[0], mode[1]);
+            await sleep(450);
+            const filledArrows = await js(page, `(() => ({
+                controls: document.querySelectorAll('.rts-keyboard [data-rts-control]').length,
+                up: document.querySelector('[data-rts-control="up"] .rts-keyboard-control-label')?.textContent ?? null,
+                upFill: document.querySelector('[data-rts-control="up"] .rts-keyboard-fill-glyph')?.textContent ?? null,
+                style: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-key-style') ?? null,
+            }))()`);
+            res.check(`${tag}: double-clicking in the filled style updates the direction keys to arrows`,
+                field(filledArrows, 'controls') === 19 && field(filledArrows, 'up') === '↑' &&
+                field(filledArrows, 'upFill') === '↑' && field(filledArrows, 'style') === 'filled',
+                r(filledArrows));
+            await page.mouse.dblclick(mode[0], mode[1]);
+            await sleep(450);
+
             await f.down([1, mode[0], mode[1]]);
             await sleep(800);
             await f.up(1);
