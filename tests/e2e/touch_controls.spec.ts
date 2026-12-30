@@ -908,10 +908,6 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                 const el = document.querySelector('[data-rts-control="esc"]');
                 const box = el.getBoundingClientRect();
                 const style = getComputedStyle(el);
-                const label = el.querySelector('.rts-keyboard-control-label');
-                const labelStyle = label ? getComputedStyle(label) : null;
-                const fill = el.querySelector('.rts-keyboard-fill');
-                const fillBase = el.querySelector('.rts-keyboard-fill-base');
                 return {
                     overlay: !!root,
                     style: root?.getAttribute('data-rts-key-style') ?? null,
@@ -919,9 +915,7 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                     mode: window.webrtcInput ? window.webrtcInput._trackpadMode : null,
                     width: box.width, height: box.height, left: box.left, top: box.top,
                     background: style.backgroundColor, border: style.borderTopColor,
-                    color: labelStyle ? labelStyle.color : null,
-                    fillDisplay: fill ? getComputedStyle(fill).display : null,
-                    fill: fillBase ? getComputedStyle(fillBase).fill : null,
+                    color: style.color,
                 };
             })()`);
             const outlineValue = (key: string): unknown => field(outlineBefore, key);
@@ -931,10 +925,9 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                 filledValue('style') === 'filled' && filledValue('up') === 'W' && filledValue('mode') === after &&
                 filledValue('width') === outlineValue('width') && filledValue('height') === outlineValue('height') &&
                 filledValue('left') === outlineValue('left') && filledValue('top') === outlineValue('top') &&
-                filledValue('background') === 'rgba(0, 0, 0, 0)' &&
+                filledValue('background') === 'rgba(255, 255, 255, 0.35)' &&
                 filledValue('border') === 'rgba(0, 0, 0, 0)' &&
-                filledValue('color') === 'rgba(0, 0, 0, 0)' &&
-                filledValue('fillDisplay') === 'block' && filledValue('fill') === 'rgba(255, 255, 255, 0.4)',
+                filledValue('color') === 'rgba(255, 255, 255, 0.85)',
                 r({ outlineBefore, filled }));
             const escActivePoint = await point('esc');
             if (escActivePoint !== null) {
@@ -942,8 +935,7 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
                 await sleep(80);
                 const activeBackground = await js(page, `(() => {
                     const el = document.querySelector('[data-rts-control="esc"]');
-                    const fill = el?.querySelector('.rts-keyboard-fill-base');
-                    return fill ? getComputedStyle(fill).fill : null;
+                    return el ? getComputedStyle(el).backgroundColor : null;
                 })()`);
                 await f.up(1);
                 await sleep(60);
@@ -966,13 +958,12 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
             await sleep(450);
             const filledArrows = await js(page, `(() => ({
                 controls: document.querySelectorAll('.rts-keyboard [data-rts-control]').length,
-                up: document.querySelector('[data-rts-control="up"] .rts-keyboard-control-label')?.textContent ?? null,
-                upFill: document.querySelector('[data-rts-control="up"] .rts-keyboard-fill-glyph')?.textContent ?? null,
+                up: document.querySelector('[data-rts-control="up"]')?.textContent?.trim() ?? null,
                 style: document.querySelector('.rts-keyboard')?.getAttribute('data-rts-key-style') ?? null,
             }))()`);
             res.check(`${tag}: double-clicking in the filled style updates the direction keys to arrows`,
                 field(filledArrows, 'controls') === 19 && field(filledArrows, 'up') === '↑' &&
-                field(filledArrows, 'upFill') === '↑' && field(filledArrows, 'style') === 'filled',
+                field(filledArrows, 'style') === 'filled',
                 r(filledArrows));
             await page.mouse.dblclick(mode[0], mode[1]);
             await sleep(450);
@@ -986,12 +977,10 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
               if (!el) return null;
               const box = el.getBoundingClientRect();
               const style = getComputedStyle(el);
-              const fill = el.querySelector('.rts-keyboard-fill-base');
               return {
                   left: box.left, bottom: window.innerHeight - box.bottom, width: box.width, height: box.height,
                   background: style.backgroundColor, border: style.borderTopStyle,
                   borderColor: style.borderTopColor,
-                  fill: fill ? getComputedStyle(fill).fill : null,
                   style: el.getAttribute('data-rts-key-style'),
                   overlay: !!document.querySelector('.rts-keyboard'),
               };
@@ -1004,9 +993,8 @@ async function rtsBlock(host: Host, res: Checks): Promise<void> {
             res.check(`${tag}: holding the mode switch hides the keyboard and shows a transparent lower-left restore button`,
                 geometry !== null && geometryValue('overlay') === false && geometryValue('left') === 16 &&
                 geometryValue('bottom') === 16 && geometryValue('width') === 36 && geometryValue('height') === 36 &&
-                geometryValue('background') === 'rgba(0, 0, 0, 0)' &&
+                geometryValue('background') === 'rgba(255, 255, 255, 0.35)' &&
                 geometryValue('border') === 'solid' && geometryValue('borderColor') === 'rgba(0, 0, 0, 0)' &&
-                geometryValue('fill') === 'rgba(255, 255, 255, 0.4)' &&
                 geometryValue('style') === 'filled' &&
                 typeof restoreIcon === 'string' && restoreIcon.includes('lucide-keyboard-music'),
                 r({ geometry, restoreIcon }));
